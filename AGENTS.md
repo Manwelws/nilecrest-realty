@@ -1,6 +1,6 @@
 # DBProject
 
-Real Estate Brokerage Management System (MySQL 8.0.16+, FastAPI + pure parameterized raw SQL, React/Vite/Tailwind SPA).
+Real Estate Brokerage Management System (Microsoft SQL Server 2019+/2022+ T-SQL, FastAPI + pure parameterized raw SQL via pyodbc, React/Vite/Tailwind SPA).
 
 ## Agent skills
 

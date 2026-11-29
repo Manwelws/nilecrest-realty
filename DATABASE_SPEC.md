@@ -1,26 +1,26 @@
 # Database Specification: Real Estate Brokerage Management System
 
-> **Target Engine:** MySQL `8.0.16+` (required for enforced `CHECK` constraints, `JSON`, and indexed `VIRTUAL`/`STORED` generated columns)
-> **Storage Engine & Collation:** `InnoDB`, `utf8mb4`, `utf8mb4_0900_ai_ci` (case-insensitive)
-> **Status:** Locked v1.0 — Coding agents must adhere strictly to this schema and must not alter constraints, column types, or enum domains without explicit human approval.
+> **Target Engine:** Microsoft SQL Server `2019+` (`15.x`) / `2022+` (`16.x`) (required for `*_UTF8` collations, `ISJSON()`, `PERSISTED` computed columns, filtered unique indexes, enforced `CHECK` constraints, and `THROW`)
+> **Storage & Collation:** SQL Server Database Engine (`dbo` schema, clustered B-Tree primary keys), `Latin1_General_100_CI_AS_SC_UTF8` (case-insensitive, accent-sensitive, supplementary characters, UTF-8) with `NVARCHAR` for full Unicode support
+> **Status:** Locked v1.0 (SQL Server T-SQL) — Coding agents must adhere strictly to this schema and must not alter constraints, column types, or enum domains without explicit human approval.
 
 ---
 
 ## 1. Locked Architectural Decisions
 
-1. **Primary Keys:** `BIGINT UNSIGNED NOT NULL AUTO_INCREMENT` on all tables to prevent InnoDB clustered-index fragmentation.
-2. **Referential Integrity:** All foreign keys use `ON DELETE RESTRICT ON UPDATE RESTRICT`. Do not hard-delete `agent` records; offboard agents by reassigning their `client` and `property` rows and setting `agent.is_active = 0`. *(Note: `RESTRICT` is also mandatory in MySQL 8.0 when FK columns participate in `CHECK` constraints or generated columns.)*
+1. **Primary Keys:** `INT IDENTITY(1,1)` on all tables. Monotonically increasing 4-byte clustered primary keys prevent B-Tree page-split fragmentation and keep nonclustered index row locators compact.
+2. **Referential Integrity:** All foreign keys use `ON DELETE NO ACTION ON UPDATE NO ACTION` (preventing accidental cascades and multiple cascade path errors). Do not hard-delete `agent` records; offboard agents by reassigning their `client` and non-sold `property` rows and setting `agent.is_active = 0`.
 3. **Deal Semantics (`1:1` Property Sale):** `deal` records finalized sales only. `deal.property_id` is strictly `UNIQUE`. Cancelled negotiations are handled by reverting `property.status` from `'reserved'` to `'available'` rather than deleting deals. Future resales of the same physical unit are recorded as a new `property` listing row.
-4. **Commissions (Database-Enforced):** `deal.agency_commission` (`4.5%`) and `deal.broker_commission` (`0.5%`) are `GENERATED ALWAYS AS (...) STORED` columns calculated from `deal.final_price` (total `5%`). Application code must never supply values for these columns on `INSERT` or `UPDATE`.
+4. **Commissions (Database-Enforced):** `deal.agency_commission` (`4.5%`) and `deal.broker_commission` (`0.5%`) are `AS CAST(ROUND(final_price * ..., 2) AS DECIMAL(14, 2)) PERSISTED` computed columns calculated from `deal.final_price` (total `5%`). Application code must never supply values for these columns on `INSERT` or `UPDATE`.
 5. **Cross-Agent Deals:** Allowed. `deal.agent_id` (closing broker) is not required to match `property.agent_id` or `client.agent_id`.
-6. **Single Active Team Lead:** Enforced via a MySQL `VIRTUAL` generated column (`agent.lead_team_id`) with a `UNIQUE` index, since MySQL does not support partial unique indexes (`WHERE ...`).
-7. **Primary Unit Ownership Consistency:** Enforced via triggers (`BEFORE INSERT` and `BEFORE UPDATE` on `property`) ensuring that for `category = 'primary'`, `property.owner_id` equals `project.owner_id`.
-8. **Property Status Sync:** Enforced via triggers on `deal`: `BEFORE INSERT` blocks deals if the property is already `'sold'` or `'off_market'`; `AFTER INSERT` atomically updates `property.status = 'sold'`.
-9. **Categorical Domains:** Implemented as `VARCHAR` + `CHECK` constraints (not MySQL `ENUM`) for clean migrations.
-10. **Money & Measurements:** `DECIMAL(14, 2)` for currency fields (`price`, `final_price`, commissions) and `DECIMAL(10, 2)` for `area_sqm`. Floating-point types (`FLOAT`/`DOUBLE`) are forbidden.
-11. **Operational Extensions Beyond Base ER:** The following columns are intentionally added to support production operations while keeping every base ER entity, attribute, and relationship intact: `created_at` (all tables), `agent.is_active`, `agent.password_hash`, `agent.lead_team_id` (virtual), and `owner_developer.owner_type`.
-
-
+6. **Single Active Team Lead (Native Filtered Unique Index):** Enforced directly via `CREATE UNIQUE NONCLUSTERED INDEX uq_one_active_team_lead ON dbo.agent (team_id) WHERE role = 'team_lead' AND is_active = 1 AND team_id IS NOT NULL;`. SQL Server natively supports filtered unique indexes, so no auxiliary column is needed.
+7. **Primary Unit Ownership Consistency:** Enforced via a set-based `AFTER INSERT, UPDATE` trigger (`dbo.trg_property_primary_owner`) on `dbo.property` ensuring that for `category = 'primary'`, `property.owner_id` equals `project.owner_id`.
+8. **Property Status & Timestamp Sync:** Enforced via set-based `AFTER` triggers:
+   - `dbo.trg_deal_after_insert` (`AFTER INSERT` on `dbo.deal`) verifies with `WITH (UPDLOCK, HOLDLOCK)` that every inserted deal targets a property with `status IN ('available', 'reserved')` (throwing `50002` otherwise) and atomically sets `property.status = 'sold'`.
+   - `dbo.trg_property_last_updated` (`AFTER UPDATE` on `dbo.property`) refreshes `property.last_updated = SYSUTCDATETIME()` (because T-SQL maintains row update timestamps via `AFTER UPDATE` triggers rather than column-level `ON UPDATE` clauses).
+9. **Categorical Domains & Unicode Text:** Categorical enums are implemented as `VARCHAR` + `CHECK` constraints for clean migrations. User-facing text columns (`name`, `city`, `area`, `full_name`, `email`, `[view]`) use `NVARCHAR` for full Unicode support (Arabic and English). JSON in `owner_developer.contact_details` is stored as `NVARCHAR(MAX)` with `CHECK (ISJSON(contact_details) = 1)`.
+10. **Money, Measurements & Temporal Types:** `DECIMAL(14, 2)` for currency fields (`price`, `final_price`, commissions), `DECIMAL(10, 2)` for `area_sqm`, `DATE` for calendar dates, and `DATETIME2` defaulting to `SYSUTCDATETIME()` for UTC timestamps (never use T-SQL `TIMESTAMP`, which is a binary `ROWVERSION` counter). Floating-point types (`FLOAT`/`REAL`) are forbidden.
+11. **Operational Extensions Beyond Base ER:** The following columns are intentionally added to support production operations while keeping every base ER entity, attribute, and relationship intact: `created_at` (all tables), `agent.is_active` (`BIT`), `agent.password_hash`, and `owner_developer.owner_type`. (Single active team lead is enforced directly via filtered unique index `uq_one_active_team_lead`.)
 
 ---
 
@@ -38,9 +38,7 @@
 | `owner_developer` | `develops` | `project` | 1:N | `project.owner_id` (`NOT NULL`) |
 | `owner_developer` | `owns` | `property` | 1:N | `property.owner_id` (`NOT NULL`) |
 | `project` | `contains` | `property` | 1:N | `property.project_id` (`NOT NULL` if `primary`, else `NULL` allowed) |
-| `location` | `locates` | `property` | 1:N | `property.location_id` (`NOT NULL`)
-
- |
+| `location` | `locates` | `property` | 1:N | `property.location_id` (`NOT NULL`) |
 
 ---
 
@@ -48,17 +46,16 @@
 
 | Table.Column | Allowed Values | Notes |
 | --- | --- | --- |
-| `agent.role` | `'broker'`, `'senior_broker'`, `'team_lead'`, `'branch_manager'`, `'admin'` | Only 1 active `'team_lead'` per `team_id` |
+| `agent.role` | `'broker'`, `'senior_broker'`, `'team_lead'`, `'branch_manager'`, `'admin'` | Only 1 active `'team_lead'` per `team_id` (`uq_one_active_team_lead`) |
+| `agent.is_active` | `0`, `1` | Enforced natively by `BIT NOT NULL` (`1` = active, `0` = offboarded) |
 | `owner_developer.owner_type` | `'developer'`, `'individual'` | Distinguishes real estate developers from individual resale owners |
 | `client.type` | `'end_user'`, `'investor'`, `'corporate'` | Buyer profile classification |
-| `property.category` | `'primary'`, `'resale'` | `'primary'` requires non-null `project_id` and `delivery_date`
-
- |
+| `property.category` | `'primary'`, `'resale'` | `'primary'` requires non-null `project_id` and `delivery_date` |
 | `property.type` | `'apartment'`, `'villa'`, `'townhouse'`, `'twin_house'`, `'duplex'`, `'penthouse'`, `'chalet'`, `'studio'`, `'commercial'` | Standard brokerage unit types |
 | `property.finishing_level` | `'core_and_shell'`, `'semi_finished'`, `'fully_finished'`, `'furnished'` | Standard finishing tiers |
 | `property.status` | `'available'`, `'reserved'`, `'sold'`, `'off_market'` | Auto-transitions to `'sold'` on `deal` insert |
 
-**`owner_developer.contact_details` JSON contract:**
+**`owner_developer.contact_details` JSON contract (validated via `ISJSON(contact_details) = 1`):**
 
 ```json
 {
@@ -66,165 +63,183 @@
   "email": "sales@developer.com",
   "address": "Optional office address"
 }
-
 ```
 
 ---
 
-## 4. Authoritative MySQL 8.0+ DDL (`schema.sql`)
+## 4. Authoritative SQL Server T-SQL DDL (`schema.sql`)
 
 ```sql
 -- ============================================================================
 -- Real Estate Brokerage Management Database
--- Target: MySQL 8.0.16+ (InnoDB / utf8mb4_0900_ai_ci)
+-- Target: Microsoft SQL Server 2019+ / 2022+ (T-SQL)
+-- Recommended DB Collation: Latin1_General_100_CI_AS_SC_UTF8
 -- ============================================================================
 
-SET NAMES utf8mb4;
-SET time_zone = '+00:00';
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
+SET ANSI_PADDING ON;
+SET ANSI_WARNINGS ON;
+SET CONCAT_NULL_YIELDS_NULL ON;
+SET ARITHABORT ON;
+SET NUMERIC_ROUNDABORT OFF;
+GO
 
 -- 1. BRANCH
-CREATE TABLE branch (
-    branch_id   BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    name        VARCHAR(120)    NOT NULL,
-    city        VARCHAR(100)    NOT NULL,
-    created_at  TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (branch_id),
-    UNIQUE KEY uq_branch_name_city (name, city)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+CREATE TABLE dbo.branch (
+    branch_id   INT             IDENTITY(1,1) NOT NULL,
+    name        NVARCHAR(120)   NOT NULL,
+    city        NVARCHAR(100)   NOT NULL,
+    created_at  DATETIME2       NOT NULL CONSTRAINT df_branch_created_at DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT pk_branch PRIMARY KEY CLUSTERED (branch_id),
+    CONSTRAINT uq_branch_name_city UNIQUE NONCLUSTERED (name, city)
+);
+GO
 
 -- 2. TEAM
-CREATE TABLE team (
-    team_id     BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    branch_id   BIGINT UNSIGNED NOT NULL,
-    name        VARCHAR(120)    NOT NULL,
-    created_at  TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (team_id),
-    UNIQUE KEY uq_team_branch_name (branch_id, name),
+CREATE TABLE dbo.team (
+    team_id     INT             IDENTITY(1,1) NOT NULL,
+    branch_id   INT             NOT NULL,
+    name        NVARCHAR(120)   NOT NULL,
+    created_at  DATETIME2       NOT NULL CONSTRAINT df_team_created_at DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT pk_team PRIMARY KEY CLUSTERED (team_id),
+    CONSTRAINT uq_team_branch_name UNIQUE NONCLUSTERED (branch_id, name),
     CONSTRAINT fk_team_branch
-        FOREIGN KEY (branch_id) REFERENCES branch (branch_id)
-        ON DELETE RESTRICT ON UPDATE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+        FOREIGN KEY (branch_id) REFERENCES dbo.branch (branch_id)
+        ON DELETE NO ACTION ON UPDATE NO ACTION
+);
+GO
 
 -- 3. AGENT
-CREATE TABLE agent (
-    agent_id      BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    team_id       BIGINT UNSIGNED NULL,
-    full_name     VARCHAR(150)    NOT NULL,
+CREATE TABLE dbo.agent (
+    agent_id      INT             IDENTITY(1,1) NOT NULL,
+    team_id       INT             NULL,
+    full_name     NVARCHAR(150)   NOT NULL,
     role          VARCHAR(30)     NOT NULL,
-    email         VARCHAR(255)    NOT NULL,
+    email         NVARCHAR(255)   NOT NULL,
     password_hash VARCHAR(255)    NULL,
-    is_active     TINYINT(1)      NOT NULL DEFAULT 1,
-    -- MySQL workaround for partial unique index: max 1 active team_lead per team
-    lead_team_id  BIGINT UNSIGNED GENERATED ALWAYS AS (
-                      IF(role = 'team_lead' AND is_active = 1, team_id, NULL)
-                  ) VIRTUAL,
-    created_at    TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (agent_id),
-    UNIQUE KEY uq_agent_email (email),
-    UNIQUE KEY uq_one_active_team_lead (lead_team_id),
-    KEY idx_agent_team_active (team_id, is_active),
+    is_active     BIT             NOT NULL CONSTRAINT df_agent_is_active DEFAULT 1,
+    created_at    DATETIME2       NOT NULL CONSTRAINT df_agent_created_at DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT pk_agent PRIMARY KEY CLUSTERED (agent_id),
+    CONSTRAINT uq_agent_email UNIQUE NONCLUSTERED (email),
     CONSTRAINT fk_agent_team
-        FOREIGN KEY (team_id) REFERENCES team (team_id)
-        ON DELETE RESTRICT ON UPDATE RESTRICT,
+        FOREIGN KEY (team_id) REFERENCES dbo.team (team_id)
+        ON DELETE NO ACTION ON UPDATE NO ACTION,
     CONSTRAINT chk_agent_role
         CHECK (role IN ('broker', 'senior_broker', 'team_lead', 'branch_manager', 'admin')),
     CONSTRAINT chk_agent_team_required
-        CHECK (role IN ('branch_manager', 'admin') OR team_id IS NOT NULL),
-    CONSTRAINT chk_agent_is_active
-        CHECK (is_active IN (0, 1))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+        CHECK (role IN ('branch_manager', 'admin') OR team_id IS NOT NULL)
+);
+GO
+
+-- Native filtered unique index: max 1 active team_lead per team
+CREATE UNIQUE NONCLUSTERED INDEX uq_one_active_team_lead
+    ON dbo.agent (team_id)
+    WHERE role = 'team_lead' AND is_active = 1 AND team_id IS NOT NULL;
+GO
+
+CREATE NONCLUSTERED INDEX idx_agent_team_active
+    ON dbo.agent (team_id, is_active);
+GO
 
 -- 4. OWNER_DEVELOPER
-CREATE TABLE owner_developer (
-    owner_id        BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    name            VARCHAR(180)    NOT NULL,
-    owner_type      VARCHAR(20)     NOT NULL DEFAULT 'developer',
-    contact_details JSON            NOT NULL,
-    created_at      TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (owner_id),
-    KEY idx_owner_type (owner_type),
+CREATE TABLE dbo.owner_developer (
+    owner_id        INT             IDENTITY(1,1) NOT NULL,
+    name            NVARCHAR(180)   NOT NULL,
+    owner_type      VARCHAR(20)     NOT NULL CONSTRAINT df_owner_type DEFAULT 'developer',
+    contact_details NVARCHAR(MAX)   NOT NULL,
+    created_at      DATETIME2       NOT NULL CONSTRAINT df_owner_created_at DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT pk_owner_developer PRIMARY KEY CLUSTERED (owner_id),
     CONSTRAINT chk_owner_type
-        CHECK (owner_type IN ('developer', 'individual'))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+        CHECK (owner_type IN ('developer', 'individual')),
+    CONSTRAINT chk_owner_contact_details_json
+        CHECK (ISJSON(contact_details) = 1)
+);
+GO
+
+CREATE NONCLUSTERED INDEX idx_owner_type
+    ON dbo.owner_developer (owner_type);
+GO
 
 -- 5. PROJECT
-CREATE TABLE project (
-    project_id  BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    owner_id    BIGINT UNSIGNED NOT NULL,
-    name        VARCHAR(180)    NOT NULL,
-    created_at  TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (project_id),
-    UNIQUE KEY uq_project_owner_name (owner_id, name),
+CREATE TABLE dbo.project (
+    project_id  INT             IDENTITY(1,1) NOT NULL,
+    owner_id    INT             NOT NULL,
+    name        NVARCHAR(180)   NOT NULL,
+    created_at  DATETIME2       NOT NULL CONSTRAINT df_project_created_at DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT pk_project PRIMARY KEY CLUSTERED (project_id),
+    CONSTRAINT uq_project_owner_name UNIQUE NONCLUSTERED (owner_id, name),
     CONSTRAINT fk_project_owner
-        FOREIGN KEY (owner_id) REFERENCES owner_developer (owner_id)
-        ON DELETE RESTRICT ON UPDATE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+        FOREIGN KEY (owner_id) REFERENCES dbo.owner_developer (owner_id)
+        ON DELETE NO ACTION ON UPDATE NO ACTION
+);
+GO
 
 -- 6. LOCATION
-CREATE TABLE location (
-    location_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    city        VARCHAR(100)    NOT NULL,
-    area        VARCHAR(120)    NOT NULL,
-    created_at  TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (location_id),
-    -- Case-insensitive uniqueness guaranteed by utf8mb4_0900_ai_ci
-    UNIQUE KEY uq_location_city_area (city, area)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+CREATE TABLE dbo.location (
+    location_id INT             IDENTITY(1,1) NOT NULL,
+    city        NVARCHAR(100)   NOT NULL,
+    area        NVARCHAR(120)   NOT NULL,
+    created_at  DATETIME2       NOT NULL CONSTRAINT df_location_created_at DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT pk_location PRIMARY KEY CLUSTERED (location_id),
+    -- Case-insensitive uniqueness guaranteed by CI database collation
+    CONSTRAINT uq_location_city_area UNIQUE NONCLUSTERED (city, area)
+);
+GO
 
 -- 7. CLIENT
-CREATE TABLE client (
-    client_id   BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    agent_id    BIGINT UNSIGNED NOT NULL,
-    name        VARCHAR(150)    NOT NULL,
+CREATE TABLE dbo.client (
+    client_id   INT             IDENTITY(1,1) NOT NULL,
+    agent_id    INT             NOT NULL,
+    name        NVARCHAR(150)   NOT NULL,
     phone       VARCHAR(30)     NOT NULL,
-    email       VARCHAR(255)    NULL,
+    email       NVARCHAR(255)   NULL,
     type        VARCHAR(30)     NOT NULL,
-    created_at  TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (client_id),
-    UNIQUE KEY uq_client_phone (phone),
-    KEY idx_client_agent (agent_id),
+    created_at  DATETIME2       NOT NULL CONSTRAINT df_client_created_at DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT pk_client PRIMARY KEY CLUSTERED (client_id),
+    CONSTRAINT uq_client_phone UNIQUE NONCLUSTERED (phone),
     CONSTRAINT fk_client_agent
-        FOREIGN KEY (agent_id) REFERENCES agent (agent_id)
-        ON DELETE RESTRICT ON UPDATE RESTRICT,
+        FOREIGN KEY (agent_id) REFERENCES dbo.agent (agent_id)
+        ON DELETE NO ACTION ON UPDATE NO ACTION,
     CONSTRAINT chk_client_type
         CHECK (type IN ('end_user', 'investor', 'corporate'))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+);
+GO
+
+CREATE NONCLUSTERED INDEX idx_client_agent
+    ON dbo.client (agent_id);
+GO
 
 -- 8. PROPERTY
-CREATE TABLE property (
-    property_id     BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    agent_id        BIGINT UNSIGNED NOT NULL,
-    owner_id        BIGINT UNSIGNED NOT NULL,
-    project_id      BIGINT UNSIGNED NULL,
-    location_id     BIGINT UNSIGNED NOT NULL,
+CREATE TABLE dbo.property (
+    property_id     INT             IDENTITY(1,1) NOT NULL,
+    agent_id        INT             NOT NULL,
+    owner_id        INT             NOT NULL,
+    project_id      INT             NULL,
+    location_id     INT             NOT NULL,
     type            VARCHAR(30)     NOT NULL,
     category        VARCHAR(20)     NOT NULL,
     area_sqm        DECIMAL(10, 2)  NOT NULL,
     price           DECIMAL(14, 2)  NOT NULL,
-    view            VARCHAR(100)    NULL,
+    [view]          NVARCHAR(100)   NULL,
     finishing_level VARCHAR(30)     NOT NULL,
-    status          VARCHAR(20)     NOT NULL DEFAULT 'available',
+    status          VARCHAR(20)     NOT NULL CONSTRAINT df_property_status DEFAULT 'available',
     delivery_date   DATE            NULL,
-    last_updated    TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    created_at      TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (property_id),
-    KEY idx_property_agent (agent_id),
-    KEY idx_property_owner (owner_id),
-    KEY idx_property_project (project_id),
-    KEY idx_property_location_status (location_id, status),
-    KEY idx_property_filter (status, category, type, price),
+    last_updated    DATETIME2       NOT NULL CONSTRAINT df_property_last_updated DEFAULT SYSUTCDATETIME(),
+    created_at      DATETIME2       NOT NULL CONSTRAINT df_property_created_at DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT pk_property PRIMARY KEY CLUSTERED (property_id),
     CONSTRAINT fk_property_agent
-        FOREIGN KEY (agent_id) REFERENCES agent (agent_id)
-        ON DELETE RESTRICT ON UPDATE RESTRICT,
+        FOREIGN KEY (agent_id) REFERENCES dbo.agent (agent_id)
+        ON DELETE NO ACTION ON UPDATE NO ACTION,
     CONSTRAINT fk_property_owner
-        FOREIGN KEY (owner_id) REFERENCES owner_developer (owner_id)
-        ON DELETE RESTRICT ON UPDATE RESTRICT,
+        FOREIGN KEY (owner_id) REFERENCES dbo.owner_developer (owner_id)
+        ON DELETE NO ACTION ON UPDATE NO ACTION,
     CONSTRAINT fk_property_project
-        FOREIGN KEY (project_id) REFERENCES project (project_id)
-        ON DELETE RESTRICT ON UPDATE RESTRICT,
+        FOREIGN KEY (project_id) REFERENCES dbo.project (project_id)
+        ON DELETE NO ACTION ON UPDATE NO ACTION,
     CONSTRAINT fk_property_location
-        FOREIGN KEY (location_id) REFERENCES location (location_id)
-        ON DELETE RESTRICT ON UPDATE RESTRICT,
+        FOREIGN KEY (location_id) REFERENCES dbo.location (location_id)
+        ON DELETE NO ACTION ON UPDATE NO ACTION,
     CONSTRAINT chk_property_type
         CHECK (type IN (
             'apartment', 'villa', 'townhouse', 'twin_house',
@@ -240,126 +255,176 @@ CREATE TABLE property (
         CHECK (area_sqm > 0 AND price > 0),
     CONSTRAINT chk_primary_requires_project_and_delivery
         CHECK (category <> 'primary' OR (project_id IS NOT NULL AND delivery_date IS NOT NULL))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+);
+GO
+
+CREATE NONCLUSTERED INDEX idx_property_agent
+    ON dbo.property (agent_id);
+GO
+
+CREATE NONCLUSTERED INDEX idx_property_owner
+    ON dbo.property (owner_id);
+GO
+
+CREATE NONCLUSTERED INDEX idx_property_project
+    ON dbo.property (project_id);
+GO
+
+CREATE NONCLUSTERED INDEX idx_property_location_status
+    ON dbo.property (location_id, status);
+GO
+
+CREATE NONCLUSTERED INDEX idx_property_filter
+    ON dbo.property (status, category, type, price);
+GO
 
 -- 9. DEAL
-CREATE TABLE deal (
-    deal_id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    agent_id          BIGINT UNSIGNED NOT NULL,
-    client_id         BIGINT UNSIGNED NOT NULL,
-    property_id       BIGINT UNSIGNED NOT NULL,
+CREATE TABLE dbo.deal (
+    deal_id           INT             IDENTITY(1,1) NOT NULL,
+    agent_id          INT             NOT NULL,
+    client_id         INT             NOT NULL,
+    property_id       INT             NOT NULL,
     deal_date         DATE            NOT NULL,
     final_price       DECIMAL(14, 2)  NOT NULL,
-    agency_commission DECIMAL(14, 2)  GENERATED ALWAYS AS (ROUND(final_price * 0.045, 2)) STORED,
-    broker_commission DECIMAL(14, 2)  GENERATED ALWAYS AS (ROUND(final_price * 0.005, 2)) STORED,
-    created_at        TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (deal_id),
-    UNIQUE KEY uq_deal_property (property_id),
-    KEY idx_deal_agent_date (agent_id, deal_date),
-    KEY idx_deal_client (client_id),
+    agency_commission AS CAST(ROUND(final_price * 0.045, 2) AS DECIMAL(14, 2)) PERSISTED,
+    broker_commission AS CAST(ROUND(final_price * 0.005, 2) AS DECIMAL(14, 2)) PERSISTED,
+    created_at        DATETIME2       NOT NULL CONSTRAINT df_deal_created_at DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT pk_deal PRIMARY KEY CLUSTERED (deal_id),
+    CONSTRAINT uq_deal_property UNIQUE NONCLUSTERED (property_id),
     CONSTRAINT fk_deal_agent
-        FOREIGN KEY (agent_id) REFERENCES agent (agent_id)
-        ON DELETE RESTRICT ON UPDATE RESTRICT,
+        FOREIGN KEY (agent_id) REFERENCES dbo.agent (agent_id)
+        ON DELETE NO ACTION ON UPDATE NO ACTION,
     CONSTRAINT fk_deal_client
-        FOREIGN KEY (client_id) REFERENCES client (client_id)
-        ON DELETE RESTRICT ON UPDATE RESTRICT,
+        FOREIGN KEY (client_id) REFERENCES dbo.client (client_id)
+        ON DELETE NO ACTION ON UPDATE NO ACTION,
     CONSTRAINT fk_deal_property
-        FOREIGN KEY (property_id) REFERENCES property (property_id)
-        ON DELETE RESTRICT ON UPDATE RESTRICT,
+        FOREIGN KEY (property_id) REFERENCES dbo.property (property_id)
+        ON DELETE NO ACTION ON UPDATE NO ACTION,
     CONSTRAINT chk_deal_final_price
         CHECK (final_price > 0)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+);
+GO
+
+CREATE NONCLUSTERED INDEX idx_deal_agent_date
+    ON dbo.deal (agent_id, deal_date);
+GO
+
+CREATE NONCLUSTERED INDEX idx_deal_client
+    ON dbo.deal (client_id);
+GO
 
 -- ============================================================================
--- TRIGGERS (Cross-table integrity & status synchronization)
--- Note: Remove DELIMITER commands if executing through an ORM/migration runner
---       that executes statements individually.
+-- TRIGGERS (Set-based T-SQL: Cross-table integrity & status synchronization)
+-- Note: Each CREATE TRIGGER must be the first statement in its batch (GO).
+--       Split on standalone GO lines when executing via pyodbc/db_init.py.
 -- ============================================================================
-
-DELIMITER $$
 
 -- Enforce: Primary property owner_id must match its project's owner_id
-CREATE TRIGGER trg_property_before_insert
-BEFORE INSERT ON property
-FOR EACH ROW
+CREATE TRIGGER dbo.trg_property_primary_owner
+ON dbo.property
+AFTER INSERT, UPDATE
+AS
 BEGIN
-    DECLARE v_project_owner BIGINT UNSIGNED;
-    IF NEW.category = 'primary' THEN
-        SELECT owner_id INTO v_project_owner
-        FROM project
-        WHERE project_id = NEW.project_id;
+    SET NOCOUNT ON;
 
-        IF v_project_owner IS NULL OR v_project_owner <> NEW.owner_id THEN
-            SIGNAL SQLSTATE '45000'
-                SET MESSAGE_TEXT = 'Primary property owner_id must match project.owner_id';
-        END IF;
-    END IF;
-END$$
+    IF NOT EXISTS (SELECT 1 FROM inserted)
+        RETURN;
 
-CREATE TRIGGER trg_property_before_update
-BEFORE UPDATE ON property
-FOR EACH ROW
+    IF NOT (UPDATE(category) OR UPDATE(project_id) OR UPDATE(owner_id))
+        RETURN;
+
+    IF EXISTS (
+        SELECT 1
+        FROM inserted AS i
+        LEFT JOIN dbo.project AS p
+            ON p.project_id = i.project_id
+        WHERE i.category = 'primary'
+          AND (p.owner_id IS NULL OR p.owner_id <> i.owner_id)
+    )
+    BEGIN
+        THROW 50001, 'Primary property owner_id must match project.owner_id.', 1;
+    END;
+END;
+GO
+
+-- Sync: Automatically refresh property.last_updated on UPDATE
+CREATE TRIGGER dbo.trg_property_last_updated
+ON dbo.property
+AFTER UPDATE
+AS
 BEGIN
-    DECLARE v_project_owner BIGINT UNSIGNED;
-    IF NEW.category = 'primary' THEN
-        SELECT owner_id INTO v_project_owner
-        FROM project
-        WHERE project_id = NEW.project_id;
+    SET NOCOUNT ON;
 
-        IF v_project_owner IS NULL OR v_project_owner <> NEW.owner_id THEN
-            SIGNAL SQLSTATE '45000'
-                SET MESSAGE_TEXT = 'Primary property owner_id must match project.owner_id';
-        END IF;
-    END IF;
-END$$
+    IF NOT EXISTS (SELECT 1 FROM inserted)
+        RETURN;
 
--- Enforce: Deal can only be created for an available or reserved property
-CREATE TRIGGER trg_deal_before_insert
-BEFORE INSERT ON deal
-FOR EACH ROW
+    IF TRIGGER_NESTLEVEL(@@PROCID) > 1
+        RETURN;
+
+    UPDATE p
+    SET p.last_updated = SYSUTCDATETIME()
+    FROM dbo.property AS p
+    INNER JOIN inserted AS i
+        ON p.property_id = i.property_id;
+END;
+GO
+
+-- Enforce & Sync: Deal requires available/reserved property and marks it sold
+CREATE TRIGGER dbo.trg_deal_after_insert
+ON dbo.deal
+AFTER INSERT
+AS
 BEGIN
-    DECLARE v_status VARCHAR(20);
-    SELECT status INTO v_status
-    FROM property
-    WHERE property_id = NEW.property_id
-    FOR UPDATE;
+    SET NOCOUNT ON;
 
-    IF v_status NOT IN ('available', 'reserved') THEN
-        SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Cannot create deal: property status must be available or reserved';
-    END IF;
-END$$
+    IF NOT EXISTS (SELECT 1 FROM inserted)
+        RETURN;
 
--- Sync: Automatically mark property as sold when deal is inserted
-CREATE TRIGGER trg_deal_after_insert
-AFTER INSERT ON deal
-FOR EACH ROW
-BEGIN
-    UPDATE property
-    SET status = 'sold'
-    WHERE property_id = NEW.property_id;
-END$$
+    IF EXISTS (
+        SELECT 1
+        FROM inserted AS i
+        INNER JOIN dbo.property AS p WITH (UPDLOCK, HOLDLOCK)
+            ON p.property_id = i.property_id
+        WHERE p.status NOT IN ('available', 'reserved')
+    )
+    BEGIN
+        THROW 50002, 'Cannot create deal: property status must be available or reserved.', 1;
+    END;
 
-DELIMITER ;
-
+    UPDATE p
+    SET p.status = 'sold'
+    FROM dbo.property AS p
+    INNER JOIN inserted AS i
+        ON p.property_id = i.property_id;
+END;
+GO
 ```
 
 ---
 
 ## 5. Coding Agent Implementation Rules
 
-When generating backend models, ORM schemas, API routes, seed scripts, or tests against this database, agents **MUST** follow these rules:
+When generating backend queries, API routes, seed scripts, or tests against this database, agents **MUST** follow these rules:
 
-* **Do NOT write to generated columns:** Never include `deal.agency_commission`, `deal.broker_commission`, or `agent.lead_team_id` in `INSERT` or `UPDATE` statements. Treat them as read-only fields in ORM models and DTOs.
-* **Do NOT expose `agent.lead_team_id` or `agent.password_hash`:** Exclude both columns from all API serialization schemas.
-* **Wrap deal creation in a transaction:** Even with DB triggers active, execute deal creation inside an explicit database transaction (`START TRANSACTION` / `COMMIT`) so locking (`FOR UPDATE`) and status transitions remain atomic.
-* **Map MySQL errors to clean HTTP status codes:**
-* `1062` (Duplicate Entry — e.g., `uq_client_phone`, `uq_agent_email`, `uq_deal_property`, `uq_one_active_team_lead`) → `409 Conflict`
-* `1451` / `1452` (Foreign Key Constraint Failure) → `400 Bad Request` or `409 Conflict`
-* `3819` (`CHECK` Constraint Violation) → `422 Unprocessable Entity`
-* `1644` (`SQLSTATE '45000'` custom trigger error) → `422 Unprocessable Entity` or `409 Conflict`
-
-
+* **Do NOT write to computed or trigger-managed columns:** Never include `deal.agency_commission` or `deal.broker_commission` in `INSERT` or `UPDATE` statements. Do not set `property.last_updated` manually on `UPDATE` (`trg_property_last_updated` maintains it automatically).
+* **Do NOT expose `agent.password_hash`:** Exclude `password_hash` from all `SELECT` projections returned by API endpoints and from all serialization schemas.
+* **Bracket reserved identifier `[view]`:** In T-SQL, `VIEW` is a reserved keyword. Always reference `property.[view]` with square brackets in `SELECT`, `INSERT`, and `UPDATE` statements.
+* **Retrieving generated `IDENTITY` IDs on tables with triggers:** Because `dbo.property` and `dbo.deal` have enabled `AFTER` triggers, SQL Server forbids bare `INSERT ... OUTPUT INSERTED.*` (error `334`). Use `SELECT CAST(SCOPE_IDENTITY() AS INT)` (or `OUTPUT INSERTED.<pk> INTO @tbl`) immediately after `INSERT` in the same scope, then `SELECT` the persisted row.
+* **Wrap deal creation and offboarding in explicit transactions with locking hints:** Open `pyodbc` connections with `autocommit=False` and execute `SET XACT_ABORT ON; SET ANSI_NULLS ON; SET QUOTED_IDENTIFIER ON;` on connection setup (plus `ARITHABORT ON` and `NUMERIC_ROUNDABORT OFF` if running via legacy CLI clients). Manage transaction boundaries strictly via DB-API `conn.commit()` / `conn.rollback()`—do **not** mix raw `BEGIN TRANSACTION` / `COMMIT TRANSACTION` SQL strings inside `autocommit=False` (because `autocommit=False` starts an implicit transaction and raw `COMMIT TRANSACTION` only decrements `@@TRANCOUNT` instead of committing). Reserve `BEGIN TRANSACTION` / `COMMIT TRANSACTION` / `ROLLBACK TRANSACTION` for standalone T-SQL scripts. Inside transactions, use `WITH (UPDLOCK, HOLDLOCK)` on row lookups:
+  ```sql
+  SELECT property_id, status
+  FROM dbo.property WITH (UPDLOCK, HOLDLOCK)
+  WHERE property_id = ?;
+  ```
+* **Map SQL Server error numbers to clean HTTP status codes:**
+  * `2627` (Unique constraint / PK violation — e.g., `uq_client_phone`, `uq_agent_email`, `uq_deal_property`, `uq_branch_name_city`, `uq_team_branch_name`, `uq_project_owner_name`, `uq_location_city_area`) → `409 Conflict`
+  * `2601` (Unique index violation — specifically raised by filtered unique index `uq_one_active_team_lead`) → `409 Conflict`
+  * `547` (`FOREIGN KEY`, `REFERENCE`, or `CHECK` constraint conflict — inspect the error message for `chk_*` vs `REFERENCE` vs `FOREIGN KEY`):
+    * `CHECK` constraint (`chk_*`) → `422 Unprocessable Entity`
+    * `REFERENCE` constraint (parent `DELETE`/`UPDATE` blocked by `NO ACTION`) → `409 Conflict`
+    * `FOREIGN KEY` constraint (missing parent target on child `INSERT`/`UPDATE`) → `400 Bad Request`
+  * `50001` (`THROW` in `trg_property_primary_owner`: primary property `owner_id` mismatch) → `422 Unprocessable Entity`
+  * `50002` (`THROW` in `trg_deal_after_insert`: property status is not `'available'` or `'reserved'`) → `409 Conflict`
 * **Normalize `client.phone` before write:** Always normalize phone numbers to E.164 format (e.g., `+2010xxxxxxxx`) in the service layer before inserting or querying so `uq_client_phone` cannot be bypassed by formatting differences (`010...` vs `+2010...`).
-* **Offboarding workflow:** Implement agent deactivation as a single transaction: reassign all `client` and non-sold `property` rows to a target active `agent_id`, then `UPDATE agent SET is_active = 0 WHERE agent_id = ?`.
-* **ORM compatibility note:** If using Prisma, SQLAlchemy, TypeORM, or Drizzle, use raw SQL migrations for `CHECK` constraints, `GENERATED ALWAYS AS` columns, and `TRIGGER` definitions rather than relying on ORM auto-differs, which often drop or mis-generate MySQL triggers and virtual columns.
+* **Offboarding workflow:** Implement agent deactivation as a single transaction: lock source and target `dbo.agent` rows with `WITH (UPDLOCK, HOLDLOCK)`, reassign all `dbo.client` and non-sold `dbo.property` rows to the target active `agent_id`, then `UPDATE dbo.agent SET is_active = 0 WHERE agent_id = ?` (which automatically removes the agent from `uq_one_active_team_lead` if they were a `team_lead`).
+* **Driver & ORM compatibility note:** The backend uses pure parameterized raw SQL (`pyodbc` with `ODBC Driver 18 for SQL Server` and `?` placeholders). If any external tool or ORM (such as Prisma, SQLAlchemy, TypeORM, or Drizzle) is used for migrations, use raw T-SQL migration scripts for `CHECK` constraints, `PERSISTED` computed columns, filtered unique indexes, and `TRIGGER` definitions rather than relying on ORM auto-differs.
