@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from datetime import datetime, timedelta, timezone
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 import bcrypt
 import jwt
@@ -16,11 +16,9 @@ from backend.app.db import Cursor, row_to_dict
 
 AgentRole = Literal["broker", "senior_broker", "team_lead", "branch_manager", "admin"]
 
-AGENT_COLUMNS = """
-    a.agent_id, a.team_id, t.name AS team_name, b.branch_id,
-    b.name AS branch_name, a.full_name, a.role, a.email, a.is_active, a.created_at
-"""
-AGENT_SOURCE = """
+AGENT_PROFILE_SELECT = """
+    SELECT a.agent_id, a.team_id, t.name AS team_name, b.branch_id,
+           b.name AS branch_name, a.full_name, a.role, a.email, a.is_active, a.created_at
     FROM dbo.agent AS a
     LEFT JOIN dbo.team AS t ON t.team_id = a.team_id
     LEFT JOIN dbo.branch AS b ON b.branch_id = t.branch_id
@@ -94,13 +92,6 @@ def unauthorized(detail: str) -> HTTPException:
     return HTTPException(401, detail, headers={"WWW-Authenticate": "Bearer"})
 
 
-def active_profile(row: dict[str, Any]) -> AgentProfile:
-    agent = AgentProfile.model_validate(row)
-    if not agent.is_active:
-        raise HTTPException(403, "Agent account is inactive")
-    return agent
-
-
 def password_matches(password: SecretStr, password_hash: str | None) -> bool:
     try:
         supplied = password.get_secret_value().encode("utf-8")
@@ -137,16 +128,23 @@ def get_authenticated_agent_id(
     return agent_id
 
 
-def require_active_agent(
-    agent_id: Annotated[int, Depends(get_authenticated_agent_id)], cursor: Cursor
-) -> AgentProfile:
+def active_agent_profile(agent_id: int, cursor: Cursor) -> AgentProfile:
     cursor.execute(
-        f"SELECT {AGENT_COLUMNS} {AGENT_SOURCE} WHERE a.agent_id = ?", (agent_id,)
+        AGENT_PROFILE_SELECT + "WHERE a.agent_id = ?", (agent_id,)
     )
     row = row_to_dict(cursor, cursor.fetchone())
     if row is None:
         raise unauthorized("Agent account was not found.")
-    return active_profile(row)
+    agent = AgentProfile.model_validate(row)
+    if not agent.is_active:
+        raise HTTPException(403, "Agent account is inactive")
+    return agent
+
+
+def require_active_agent(
+    agent_id: Annotated[int, Depends(get_authenticated_agent_id)], cursor: Cursor
+) -> AgentProfile:
+    return active_agent_profile(agent_id, cursor)
 
 
 ActiveAgent = Annotated[AgentProfile, Depends(require_active_agent)]
@@ -155,15 +153,15 @@ ActiveAgent = Annotated[AgentProfile, Depends(require_active_agent)]
 @router.post("/login")
 def login(request: LoginRequest, response: Response, cursor: Cursor) -> LoginResponse:
     cursor.execute(
-        f"SELECT {AGENT_COLUMNS}, a.password_hash {AGENT_SOURCE} WHERE a.email = ?",
+        "SELECT agent_id, password_hash FROM dbo.agent WHERE email = ?",
         (request.email,),
     )
     row = row_to_dict(cursor, cursor.fetchone())
-    password_hash = row.pop("password_hash") if row is not None else None
+    password_hash = row["password_hash"] if row is not None else None
     if not password_matches(request.password, password_hash) or row is None:
         raise unauthorized("Invalid email or password.")
 
-    agent = active_profile(row)
+    agent = active_agent_profile(row["agent_id"], cursor)
     response.headers["Cache-Control"] = "no-store"
     return LoginResponse(access_token=issue_token(agent), agent=agent)
 

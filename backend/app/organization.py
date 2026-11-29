@@ -7,8 +7,7 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
 from backend.app.auth import (
-    AGENT_COLUMNS,
-    AGENT_SOURCE,
+    AGENT_PROFILE_SELECT,
     ActiveAgent,
     AgentProfile,
     AgentRole,
@@ -60,9 +59,7 @@ def list_teams(
     cursor: Cursor,
     branch_id: OrganizationIdFilter = None,
 ) -> list[TeamLookup]:
-    where = "WHERE t.branch_id = ?" if branch_id is not None else ""
-    params = (branch_id,) if branch_id is not None else ()
-    cursor.execute(f"""
+    cursor.execute("""
         SELECT t.team_id, t.branch_id, t.name, b.name AS branch_name, t.created_at,
                tl.agent_id AS lead_id, tl.full_name AS lead_name,
                (SELECT COUNT(*) FROM dbo.agent AS a
@@ -71,9 +68,9 @@ def list_teams(
         JOIN dbo.branch AS b ON b.branch_id = t.branch_id
         LEFT JOIN dbo.agent AS tl
             ON tl.team_id = t.team_id AND tl.role = 'team_lead' AND tl.is_active = 1
-        {where}
+        WHERE (CAST(? AS INT) IS NULL OR t.branch_id = ?)
         ORDER BY b.name ASC, t.name ASC, t.team_id ASC
-    """, params)
+    """, (branch_id, branch_id))
     teams = []
     for row in rows_to_dicts(cursor):
         lead_id = row.pop("lead_id")
@@ -96,25 +93,22 @@ def list_agents(
     role: AgentRole | None = None,
     q: Annotated[str | None, Query(max_length=255)] = None,
 ) -> list[AgentProfile]:
-    filters = (
-        ("a.is_active = ?", is_active),
-        ("a.team_id = ?", team_id),
-        ("b.branch_id = ?", branch_id),
-        ("a.role = ?", role),
-    )
-    conditions = [clause for clause, value in filters if value is not None]
-    params = [value for _, value in filters if value is not None]
     term = q.strip() if q else ""
+    pattern = None
     if term:
         escaped = term.replace("~", "~~").replace("%", "~%").replace("_", "~_").replace("[", "~[")
         pattern = f"%{escaped}%"
-        conditions.append("(a.full_name LIKE ? ESCAPE '~' OR a.email LIKE ? ESCAPE '~')")
-        params.extend((pattern, pattern))
 
-    where = "WHERE " + " AND ".join(conditions) if conditions else ""
     cursor.execute(
-        f"""SELECT {AGENT_COLUMNS} {AGENT_SOURCE} {where}
-            ORDER BY a.full_name ASC, a.agent_id ASC""",
-        params,
+        AGENT_PROFILE_SELECT + """
+        WHERE (CAST(? AS BIT) IS NULL OR a.is_active = ?)
+          AND (CAST(? AS INT) IS NULL OR a.team_id = ?)
+          AND (CAST(? AS INT) IS NULL OR b.branch_id = ?)
+          AND (CAST(? AS VARCHAR(30)) IS NULL OR a.role = ?)
+          AND (CAST(? AS NVARCHAR(1024)) IS NULL
+               OR a.full_name LIKE ? ESCAPE '~' OR a.email LIKE ? ESCAPE '~')
+        ORDER BY a.full_name ASC, a.agent_id ASC
+        """,
+        (is_active, is_active, team_id, team_id, branch_id, branch_id, role, role, pattern, pattern, pattern),
     )
     return [AgentProfile.model_validate(row) for row in rows_to_dicts(cursor)]

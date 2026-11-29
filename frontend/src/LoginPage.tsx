@@ -53,6 +53,7 @@ export default function LoginPage({ banner, submitting, onSignIn }: LoginPagePro
             <p className="mt-2 text-sm text-slate-600">Use your Agent account to open the brokerage workspace.</p>
           </div>
           {banner}
+          <span role="status" className="sr-only">{submitting ? "Signing in…" : ""}</span>
           <form onSubmit={submit} aria-busy={submitting} className="space-y-4">
             <div>
               <label htmlFor="login-email" className="mb-1.5 block text-sm font-medium">Email address</label>
@@ -80,7 +81,10 @@ export default function LoginPage({ banner, submitting, onSignIn }: LoginPagePro
                 className="form-input"
               />
             </div>
-            <button ref={signInButton} type="submit" disabled={submitting} className="primary-button w-full">
+            <button ref={signInButton} type="submit" disabled={submitting} className="primary-button w-full gap-2">
+              {submitting && (
+                <span aria-hidden="true" className="size-4 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin" />
+              )}
               {submitting ? "Signing in…" : "Sign in"}
             </button>
           </form>

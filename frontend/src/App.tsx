@@ -3,7 +3,7 @@ import { fetchProfile, signIn, type AgentProfile } from "./api/auth";
 import { ApiError } from "./api/client";
 import { ErrorBanner, SuccessToast } from "./Feedback";
 import LoginPage, { Brand } from "./LoginPage";
-import { useLocation } from "./navigation";
+import { dashboardPath, redirectPath, useLocation, type AppLocation } from "./navigation";
 import WorkspaceShell from "./WorkspaceShell";
 
 const tokenKey = "nilecrest.access_token";
@@ -11,7 +11,7 @@ const tokenKey = "nilecrest.access_token";
 type Session =
   | { kind: "guest" }
   | { kind: "loading" | "unavailable"; token: string }
-  | { kind: "active"; agent: AgentProfile };
+  | { kind: "active"; token: string; agent: AgentProfile; location: AppLocation };
 
 function readSession(): Session {
   try {
@@ -37,21 +37,30 @@ export default function App() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
   const [toast, setToast] = useState<string>();
-  const { path, navigate } = useLocation();
+  const { location, navigate, isCurrentLocation } = useLocation();
+  const redirect = redirectPath(location.path, session.kind !== "guest");
+  const verifying = session.kind === "active" && session.location !== location;
 
   useEffect(() => {
-    if (session.kind !== "loading") return;
+    if (session.kind === "guest") document.title = "Sign in · NileCrest Realty";
+    if (redirect) {
+      navigate(redirect, true);
+      return;
+    }
+    if (session.kind !== "loading" && !verifying) return;
     const controller = new AbortController();
     const { token } = session;
+    const isPending = () => !controller.signal.aborted && isCurrentLocation(location);
     void fetchProfile(token, controller.signal).then(
       (agent) => {
-        if (!controller.signal.aborted) setSession({ kind: "active", agent });
+        if (isPending()) setSession({ kind: "active", token, agent, location });
       },
       (failure: unknown) => {
-        if (controller.signal.aborted) return;
+        if (!isPending()) return;
         setError(failure instanceof ApiError ? failure.message : "Could not verify your session.");
         if (failure instanceof ApiError && (failure.status === 401 || failure.status === 403)) {
           storeToken(null);
+          setToast(undefined);
           setSession({ kind: "guest" });
         } else {
           setSession({ kind: "unavailable", token });
@@ -59,16 +68,7 @@ export default function App() {
       },
     );
     return () => controller.abort();
-  }, [session]);
-
-  useEffect(() => {
-    if (session.kind === "guest") {
-      document.title = "Sign in · NileCrest Realty";
-      navigate("/login", true);
-    } else if (session.kind === "active" && (path === "/" || path === "/login")) {
-      navigate("/dashboard", true);
-    }
-  }, [navigate, path, session.kind]);
+  }, [isCurrentLocation, location, navigate, redirect, session, verifying]);
 
   useEffect(() => {
     if (!toast) return;
@@ -82,7 +82,8 @@ export default function App() {
     try {
       const { access_token, agent } = await signIn(email, password);
       storeToken(access_token);
-      setSession({ kind: "active", agent });
+      const destination = navigate(dashboardPath, true);
+      setSession({ kind: "active", token: access_token, agent, location: destination });
       setToast("Signed in successfully.");
     } catch (failure) {
       setError(failure instanceof ApiError ? failure.message : "Sign-in failed. Please try again.");
@@ -93,6 +94,8 @@ export default function App() {
 
   function handleSignOut() {
     storeToken(null);
+    const destination = redirectPath(location.path, false);
+    if (destination) navigate(destination, true);
     setError(undefined);
     setToast("Signed out.");
     setSession({ kind: "guest" });
@@ -107,7 +110,8 @@ export default function App() {
       ) : session.kind === "active" ? (
         <WorkspaceShell
           agent={session.agent}
-          path={path === "/" || path === "/login" ? "/dashboard" : path}
+          path={session.location.path}
+          verifying={verifying}
           navigate={navigate}
           banner={banner}
           onSignOut={handleSignOut}

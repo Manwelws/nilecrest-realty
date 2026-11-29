@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import App from "./App";
 
@@ -34,6 +34,7 @@ it("fills demo credentials, signs in, and allows an admin to open Organization",
     if (url === "/api/auth/login") {
       return json({ access_token: "demo-token", token_type: "bearer", agent: admin });
     }
+    if (url === "/api/auth/me") return json(admin);
     return json({ status: "ok", database: "connected" });
   });
   window.history.replaceState(null, "", "/deals");
@@ -51,6 +52,7 @@ it("fills demo credentials, signs in, and allows an admin to open Organization",
   expect(screen.getByText("Brokerage-wide")).toBeInTheDocument();
   expect(screen.getByText("Karim El-Masry")).toBeInTheDocument();
   expect(screen.getByText("Signed in successfully.")).toBeInTheDocument();
+  expect(fetchMock.mock.calls.some(([url]) => url === "/api/auth/me")).toBe(false);
   expect(fetchMock).toHaveBeenCalledWith(
     "/api/auth/login",
     expect.objectContaining({
@@ -118,6 +120,95 @@ it("returns an offboarded Agent to sign-in and announces the API detail", async 
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
+it("uses the current Agent role before opening a guarded workspace", async () => {
+  const formerAdmin = {
+    ...admin,
+    role: "broker",
+    team_id: 10,
+    team_name: "Fifth Settlement Sales",
+    branch_id: 1,
+    branch_name: "New Cairo HQ",
+  };
+  const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    if (url === "/api/auth/login") {
+      return json({ access_token: "demo-token", token_type: "bearer", agent: admin });
+    }
+    if (url === "/api/auth/me") return json(formerAdmin);
+    return json({ status: "ok", database: "connected" });
+  });
+  render(<App />);
+
+  fireEvent.click(screen.getByRole("button", { name: "Fill Admin credentials" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  await screen.findByRole("heading", { name: "Dashboard" });
+  window.sessionStorage.clear();
+  fireEvent.click(screen.getByRole("link", { name: "Organization" }));
+
+  expect(screen.getByRole("heading", { name: "Checking your session" })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Organization & Offboarding" })).not.toBeInTheDocument();
+  await screen.findByRole("heading", { name: "Access denied" });
+  expect(screen.getByText("New Cairo HQ / Fifth Settlement Sales")).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Organization" })).not.toBeInTheDocument();
+  const verification = fetchMock.mock.calls.find(([url]) => url === "/api/auth/me");
+  expect(new Headers(verification?.[1]?.headers).get("Authorization")).toBe("Bearer demo-token");
+});
+
+it("keeps the new workspace open after a superseded session check fails", async () => {
+  let rejectPreviousCheck: ((response: Response) => void) | undefined;
+  const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    if (url === "/api/auth/login") {
+      return json({ access_token: "demo-token", token_type: "bearer", agent: admin });
+    }
+    if (url === "/api/auth/me") {
+      if (rejectPreviousCheck) return json(admin);
+      return new Promise<Response>((resolve) => { rejectPreviousCheck = resolve; });
+    }
+    return json({ status: "ok", database: "connected" });
+  });
+  render(<App />);
+
+  fireEvent.click(screen.getByRole("button", { name: "Fill Admin credentials" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  await screen.findByRole("heading", { name: "Dashboard" });
+  fireEvent.click(screen.getByRole("link", { name: "Organization" }));
+  expect(screen.getByRole("heading", { name: "Checking your session" })).toBeInTheDocument();
+  const previousCheck = fetchMock.mock.calls.find(([url]) => url === "/api/auth/me");
+
+  fireEvent.click(screen.getByRole("link", { name: "Properties" }));
+  await screen.findByRole("heading", { name: "Properties" });
+  expect(previousCheck?.[1]?.signal?.aborted).toBe(true);
+  await act(async () => rejectPreviousCheck?.(json({ detail: "Agent account is inactive" }, 403)));
+
+  expect(window.location.pathname).toBe("/properties");
+  expect(screen.getByRole("heading", { name: "Properties" })).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it.each([
+  [401, "Invalid or expired access token."],
+  [403, "Agent account is inactive"],
+])("ends the active session when workspace navigation returns HTTP %i", async (status, detail) => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    if (url === "/api/auth/login") {
+      return json({ access_token: "demo-token", token_type: "bearer", agent: admin });
+    }
+    if (url === "/api/auth/me") return json({ detail }, status);
+    return json({ status: "ok", database: "connected" });
+  });
+  render(<App />);
+
+  fireEvent.click(screen.getByRole("button", { name: "Fill Admin credentials" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  await screen.findByRole("heading", { name: "Dashboard" });
+  fireEvent.click(screen.getByRole("link", { name: "Organization" }));
+
+  expect(screen.queryByRole("heading", { name: "Organization & Offboarding" })).not.toBeInTheDocument();
+  expect(await screen.findByRole("alert")).toHaveTextContent(detail);
+  expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+  expect(window.location.pathname).toBe("/login");
+  expect(window.sessionStorage.getItem("nilecrest.access_token")).toBeNull();
+});
+
 it.each([
   [400, "The request could not be processed."],
   [409, "A record with these values already exists."],
@@ -130,6 +221,7 @@ it.each([
   fireEvent.click(screen.getByRole("button", { name: "Fill Broker credentials" }));
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
   expect(screen.getByRole("button", { name: "Signing in…" })).toBeDisabled();
+  expect(screen.getByText("Signing in…", { selector: "[role='status']" })).toBeInTheDocument();
 
   expect(await screen.findByRole("alert")).toHaveTextContent(message);
   fireEvent.click(screen.getByRole("button", { name: "Dismiss error" }));

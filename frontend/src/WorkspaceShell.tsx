@@ -2,35 +2,26 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { roleLabels, type AgentProfile } from "./api/auth";
 import HealthCheck from "./HealthCheck";
 import { Brand } from "./LoginPage";
-import { AppLink, type Navigate } from "./navigation";
-
-const workspaces = [
-  { path: "/dashboard", label: "Dashboard", title: "Dashboard" },
-  { path: "/properties", label: "Properties", title: "Properties", empty: "Property listings will appear here." },
-  { path: "/deals", label: "Deals", title: "Deals", empty: "Finalized deals will appear here." },
-  { path: "/clients", label: "Clients", title: "Clients", empty: "The client directory will appear here." },
-  { path: "/sellers", label: "Sellers, Projects & Locations", title: "Sellers, Projects & Locations", empty: "Sellers, developments and locations will appear here." },
-  { path: "/organization", label: "Organization", title: "Organization & Offboarding", empty: "Branch, Team and Agent management will appear here." },
-] as const;
+import { AppLink, canAccessWorkspace, dashboardPath, workspaces, type Navigate } from "./navigation";
 
 interface WorkspaceShellProps {
   agent: AgentProfile;
   path: string;
+  verifying: boolean;
   navigate: Navigate;
   banner: ReactNode;
   onSignOut: () => void;
 }
 
-export default function WorkspaceShell({ agent, path, navigate, banner, onSignOut }: WorkspaceShellProps) {
+export default function WorkspaceShell({ agent, path, verifying, navigate, banner, onSignOut }: WorkspaceShellProps) {
   const drawer = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const previousPath = useRef(path);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const canManage = agent.role === "admin" || agent.role === "branch_manager";
-  const denied = path === "/organization" && !canManage;
   const page = workspaces.find((workspace) => workspace.path === path);
-  const title = denied ? "Access denied" : page?.title ?? "Page not found";
+  const denied = page !== undefined && !canAccessWorkspace(page, agent.role);
+  const title = verifying ? "Checking your session" : denied ? "Access denied" : page?.title ?? "Page not found";
 
   useEffect(() => {
     if (previousPath.current !== path) {
@@ -59,7 +50,7 @@ export default function WorkspaceShell({ agent, path, navigate, banner, onSignOu
   function workspaceNavigation(onNavigate: Navigate) {
     return (
       <nav aria-label="Brokerage workspaces" className="mt-8 grid gap-1.5">
-        {workspaces.filter(({ path: workspace }) => canManage || workspace !== "/organization").map(({ path: workspace, label }) => (
+        {workspaces.filter((workspace) => canAccessWorkspace(workspace, agent.role)).map(({ path: workspace, label }) => (
           <AppLink
             key={workspace}
             href={workspace}
@@ -106,14 +97,16 @@ export default function WorkspaceShell({ agent, path, navigate, banner, onSignOu
         <main id="workspace-content" tabIndex={-1} className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-9">
           {banner}
           <h1 ref={heading} tabIndex={-1} className="mb-6 text-3xl font-semibold tracking-tight">{title}</h1>
-          {denied || !page ? (
+          {verifying ? (
+            <p role="status" className="text-sm text-slate-600">Verifying your Agent account…</p>
+          ) : denied || !page ? (
             <section className="max-w-xl rounded-lg border border-slate-200 bg-white p-5 sm:p-6">
               <p className="mb-4 text-slate-700">
                 {denied ? "Organization is available to Branch Managers and Admins." : "The requested workspace could not be found."}
               </p>
-              <AppLink href="/dashboard" navigate={navigate} className="secondary-button">Back to Dashboard</AppLink>
+              <AppLink href={dashboardPath} navigate={navigate} className="secondary-button">Back to Dashboard</AppLink>
             </section>
-          ) : "empty" in page ? (
+          ) : page.empty ? (
             <p className="rounded-lg border border-slate-200 bg-white p-5 text-sm text-slate-600 sm:p-6">{page.empty}</p>
           ) : (
             <HealthCheck />
