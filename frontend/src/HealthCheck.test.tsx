@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import App from "./App";
+import HealthCheck from "./HealthCheck";
 
-describe("App health check shell", () => {
+describe("Dashboard health check", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -18,7 +18,7 @@ describe("App health check shell", () => {
       )
     );
 
-    render(<App />);
+    render(<HealthCheck />);
 
     expect(screen.getByRole("status")).toHaveTextContent("Checking...");
     expect(
@@ -40,7 +40,7 @@ describe("App health check shell", () => {
       new TypeError("Failed to fetch")
     );
 
-    render(<App />);
+    render(<HealthCheck />);
 
     await waitFor(() => {
       expect(screen.getByRole("alert")).toBeInTheDocument();
@@ -72,7 +72,7 @@ describe("App health check shell", () => {
         )
       );
 
-    render(<App />);
+    render(<HealthCheck />);
 
     await waitFor(() => {
       expect(screen.getByRole("alert")).toBeInTheDocument();

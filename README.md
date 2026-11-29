@@ -49,7 +49,7 @@ Run the demo on **Windows** or **Linux** with a single runtime process.
 **Steps:**
 
 1. **Install Python Dependencies:** Run `pip install -r backend/requirements.txt`.
-2. **Configure Environment:** Copy `.env.example` to `.env` and set local SQL Server `2019+` / `2022+` credentials (default port `1433`, `ODBC Driver 18 for SQL Server`) and JWT settings.
+2. **Configure Environment:** Copy `.env.example` to `.env` and set local SQL Server `2019+` / `2022+` credentials (default port `1433`, `ODBC Driver 18 for SQL Server`) and replace the `JWT_SECRET` placeholder with a long, random secret. HS256 tokens expire after eight hours by default.
 3. **Initialize & Seed Database:** Run `python db_init.py` (or `python db_init.py --reset` to drop and recreate an existing database) to create/reset the database via `pyodbc`, execute `sql/schema.sql` (splitting standalone `GO` batch separators cleanly in Python across platforms), and load realistic brokerage data from `sql/seed.sql`.
 4. **Frontend Static Bundle.** Build the React/Vite/Tailwind SPA into `frontend/dist/` with `cd frontend && pnpm install --frozen-lockfile && pnpm run build`. The build can then be served by FastAPI without Node.js.
 5. **Single-Command Startup:** Run `python run.py` to start FastAPI serving both `/api/*` endpoints and the pre-built SPA in any browser.
