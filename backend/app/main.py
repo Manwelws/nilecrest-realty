@@ -94,7 +94,7 @@ def create_app(
         if not index_file.is_file():
             raise HTTPException(
                 status_code=404,
-                detail="Frontend build not found. Run: cd frontend && npm ci && npm run build",
+                detail="Frontend build not found. Run cd frontend, pnpm install --frozen-lockfile, and pnpm run build.",
             )
         return FileResponse(index_file)
 
@@ -105,7 +105,7 @@ def create_app(
         if not index_file.is_file():
             raise HTTPException(
                 status_code=404,
-                detail="Frontend build not found. Run: cd frontend && npm ci && npm run build",
+                detail="Frontend build not found. Run cd frontend, pnpm install --frozen-lockfile, and pnpm run build.",
             )
         return FileResponse(index_file)
 

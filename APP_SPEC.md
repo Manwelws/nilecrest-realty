@@ -349,7 +349,7 @@ A realistic Egyptian real estate brokerage dataset (**NileCrest Realty**) satisf
 
 ### 5.3 Cross-Platform `db_init.py`, `run.py`, and `.env.example`
 
-- **Prerequisites:** Python `3.11+`, Microsoft **ODBC Driver 18 for SQL Server** (`msodbcsql18` + `unixodbc` on Linux, or Windows ODBC Driver 18 installer), and **Node.js `18+`** (`cd frontend && npm ci && npm run build`) to compile the static SPA into `frontend/dist/`.
+- **Prerequisites.** Python `3.11+`, Microsoft **ODBC Driver 18 for SQL Server** (`msodbcsql18` + `unixodbc` on Linux, or Windows ODBC Driver 18 installer), and **Node.js `18+`** with **pnpm**. Build the static SPA into `frontend/dist/` with `cd frontend && pnpm install --frozen-lockfile && pnpm run build`.
 - **`db_init.py`:**
   - Pure Python script (no external `sqlcmd` CLI subprocess dependency, ensuring identical behavior on Windows and Linux).
   - Connects using `pyodbc` from `.env` (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_DRIVER`, `DB_ENCRYPT`, `DB_TRUST_SERVER_CERTIFICATE`) using `SERVER={DB_HOST},{DB_PORT}` (comma-separated port per ODBC convention), validating `DB_NAME` as a safe identifier (`^[A-Za-z_][A-Za-z0-9_]*$`).
@@ -361,7 +361,7 @@ A realistic Egyptian real estate brokerage dataset (**NileCrest Realty**) satisf
   - Otherwise, splits `sql/schema.sql` and `sql/seed.sql` on standalone `GO` batch separator lines (`^\s*GO\s*(?:--.*)?$`, case-insensitive), skips empty/comment-only batches, executes each batch (so each `CREATE TRIGGER` starts its own batch cleanly), commits each file via `conn.commit()`, and reports table row counts upon completion.
 - **`run.py`:**
   - Single-command demo launcher (`python run.py`) for Windows and Linux.
-  - Loads `.env`, verifies `frontend/dist/index.html` exists (exiting with `cd frontend && npm ci && npm run build` instructions if missing), optionally runs idempotent `db_init.py` when passed `--init-db`, checks SQL Server connectivity via `pyodbc`, and starts `uvicorn backend.app.main:app --host <APP_HOST> --port <APP_PORT>`.
+  - Loads `.env`, verifies `frontend/dist/index.html` exists (exiting with build instructions if missing), optionally runs idempotent `db_init.py` when passed `--init-db`, checks SQL Server connectivity via `pyodbc`, and starts `uvicorn backend.app.main:app --host <APP_HOST> --port <APP_PORT>`.
 - **`.env.example`:**
   ```dotenv
   DB_HOST=127.0.0.1

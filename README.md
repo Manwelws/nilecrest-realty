@@ -1,6 +1,6 @@
 # Real Estate Brokerage Management System
 
-> **Project Status:** Specification & Documentation Phase — application source code, SQL scripts, and frontend assets have **not** been implemented yet. Only specification, glossary, and architecture decision documents currently exist in this repository.
+> **Project status:** The SQL Server schema and seed scripts, FastAPI health check, and React shell are implemented. Authentication and the brokerage workspaces are tracked in [GitHub issues](https://github.com/Manwelws/DBProject/issues).
 
 A full-stack brokerage management platform built around a locked Microsoft SQL Server `2019+` / `2022+` T-SQL relational database (`dbo` schema, `Latin1_General_100_CI_AS_SC_UTF8`, `NVARCHAR`), a FastAPI REST backend using pure parameterized raw SQL via `pyodbc` (no ORM), and a React/Vite/Tailwind CSS single-page application (SPA) served directly by FastAPI for cross-platform Windows and Linux demos.
 
@@ -36,22 +36,20 @@ A full-stack brokerage management platform built around a locked Microsoft SQL S
 
 ---
 
-## Planned Cross-Platform Demo Workflow
+## Cross-Platform Demo Workflow
 
-> **Note:** The files referenced in this section (`sql/schema.sql`, `sql/seed.sql`, `backend/requirements.txt`, `db_init.py`, `run.py`, `.env.example`, and the `frontend/dist/` bundle) are **planned deliverables** defined in [APP_SPEC.md](./APP_SPEC.md) and do not exist in the repository yet.
-
-Once implemented, the repository is designed to run identically on **Windows** and **Linux** with a single runtime process:
+Run the demo on **Windows** or **Linux** with a single runtime process.
 
 **Prerequisites:**
 - **Python `3.11+`**
 - **Microsoft SQL Server `2019+` / `2022+`** (default port `1433`)
 - **Microsoft ODBC Driver 18 for SQL Server** (`msodbcsql18` + `unixodbc` on Linux, or the Microsoft ODBC Driver 18 installer on Windows) required by `pyodbc`
-- **Node.js `18+`** (only required when building `frontend/dist/` from source)
+- **Node.js `18+` and pnpm** (only required when building `frontend/dist/` from source)
 
 **Steps:**
 
 1. **Install Python Dependencies:** Run `pip install -r backend/requirements.txt`.
 2. **Configure Environment:** Copy `.env.example` to `.env` and set local SQL Server `2019+` / `2022+` credentials (default port `1433`, `ODBC Driver 18 for SQL Server`) and JWT settings.
 3. **Initialize & Seed Database:** Run `python db_init.py` (or `python db_init.py --reset` to drop and recreate an existing database) to create/reset the database via `pyodbc`, execute `sql/schema.sql` (splitting standalone `GO` batch separators cleanly in Python across platforms), and load realistic brokerage data from `sql/seed.sql`.
-4. **Frontend Static Bundle:** Ensure the React/Vite/Tailwind SPA is built into `frontend/dist/` (`cd frontend && npm ci && npm run build`; only Python is needed at demo runtime once `frontend/dist/` is present).
+4. **Frontend Static Bundle.** Build the React/Vite/Tailwind SPA into `frontend/dist/` with `cd frontend && pnpm install --frozen-lockfile && pnpm run build`. The build can then be served by FastAPI without Node.js.
 5. **Single-Command Startup:** Run `python run.py` to start FastAPI serving both `/api/*` endpoints and the pre-built SPA in any browser.

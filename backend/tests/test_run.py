@@ -5,7 +5,7 @@ from run import main, verify_frontend_dist
 
 def test_verify_frontend_dist_raises_when_missing(tmp_path):
     missing = tmp_path / "frontend" / "dist" / "index.html"
-    with pytest.raises(FileNotFoundError, match="npm run build"):
+    with pytest.raises(FileNotFoundError, match="pnpm run build"):
         verify_frontend_dist(missing)
 
 
@@ -14,7 +14,7 @@ def test_run_main_exits_with_error_if_frontend_dist_missing(tmp_path, capsys):
     exit_code = main(argv=[], dist_index_path=missing)
     assert exit_code == 1
     captured = capsys.readouterr()
-    assert "npm run build" in captured.err
+    assert "pnpm run build" in captured.err
 
 
 def test_run_main_runs_init_db_checks_connectivity_and_starts_uvicorn(tmp_path):

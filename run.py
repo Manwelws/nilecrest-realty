@@ -24,7 +24,7 @@ def verify_frontend_dist(dist_index_path: Path = DEFAULT_DIST_INDEX) -> Path:
     if not dist_index_path.is_file():
         raise FileNotFoundError(
             f"Missing pre-built frontend at {dist_index_path}. "
-            "Build it with: cd frontend && npm ci && npm run build"
+            "Build it with cd frontend && pnpm install --frozen-lockfile && pnpm run build"
         )
     return dist_index_path
 
