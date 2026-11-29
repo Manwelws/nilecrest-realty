@@ -7,6 +7,7 @@ from typing import Any
 
 import pyodbc
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 SQL_ERROR_PATTERN = re.compile(r"\((\d+)\)\s*(?:\(|$)")
@@ -137,6 +138,17 @@ def parse_sql_error(exc: Exception) -> tuple[int, dict[str, Any]]:
 
 def register_exception_handlers(app: FastAPI) -> None:
     """Register the global pyodbc.Error exception handler on the FastAPI app."""
+
+    @app.exception_handler(RequestValidationError)
+    async def handle_request_validation(
+        _request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        # Rejected request bodies can contain secrets such as login passwords.
+        detail = [
+            {key: error[key] for key in ("loc", "msg", "type")}
+            for error in exc.errors()
+        ]
+        return JSONResponse(status_code=422, content={"detail": detail})
 
     @app.exception_handler(pyodbc.Error)
     async def handle_pyodbc_error(_request: Request, exc: pyodbc.Error) -> JSONResponse:

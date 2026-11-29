@@ -6,10 +6,11 @@ import os
 from contextlib import contextmanager
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
-from typing import Any, Callable, Iterator, Mapping
+from typing import Annotated, Any, Callable, Iterator, Mapping
 
 import pyodbc
 from dotenv import load_dotenv
+from fastapi import Depends, Request
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 DECIMAL_QUANTIZER = Decimal("0.01")
@@ -79,6 +80,15 @@ def db_transaction(
     finally:
         cursor.close()
         conn.close()
+
+
+def get_db_cursor(request: Request) -> Iterator[Any]:
+    """Use one database transaction for the authenticated request."""
+    with db_transaction(request.app.state.conn_factory) as cursor:
+        yield cursor
+
+
+Cursor = Annotated[Any, Depends(get_db_cursor, scope="function")]
 
 
 def row_to_dict(cursor: Any, row: Any) -> dict[str, Any] | None:

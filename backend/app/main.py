@@ -9,13 +9,16 @@ from pathlib import Path
 from typing import Any, Callable, Sequence
 
 import pyodbc
+from dotenv import load_dotenv
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.encoders import ENCODERS_BY_TYPE
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from backend.app.auth import router as auth_router
 from backend.app.db import format_decimal, get_connection
 from backend.app.errors import register_exception_handlers
+from backend.app.organization import router as organization_router
 
 ENCODERS_BY_TYPE[Decimal] = format_decimal
 
@@ -57,7 +60,11 @@ def create_app(
         version="1.0.0",
         default_response_class=default_response_class,
     )
+    load_dotenv(ROOT_DIR / ".env")
+    app.state.conn_factory = conn_factory
     register_exception_handlers(app)
+    app.include_router(auth_router)
+    app.include_router(organization_router)
 
     for router in routers:
         app.include_router(router)
