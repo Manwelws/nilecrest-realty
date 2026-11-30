@@ -19,7 +19,7 @@ export const workspaces: readonly Workspace[] = [
   { path: "/properties", label: "Properties", title: "Properties", empty: "Property listings will appear here." },
   { path: "/deals", label: "Deals", title: "Deals", empty: "Finalized deals will appear here." },
   { path: "/clients", label: "Clients", title: "Clients", empty: "The client directory will appear here." },
-  { path: "/sellers", label: "Sellers, Projects & Locations", title: "Sellers, Projects & Locations", empty: "Sellers, Projects and Locations will appear here." },
+  { path: "/sellers", label: "Sellers, Projects & Locations", title: "Sellers, Projects & Locations" },
   {
     path: "/organization",
     label: "Organization",

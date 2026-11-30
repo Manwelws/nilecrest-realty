@@ -20,6 +20,9 @@ from backend.app.auth import router as auth_router
 from backend.app.db import format_decimal, get_connection
 from backend.app.errors import register_exception_handlers
 from backend.app.organization import router as organization_router
+from backend.app.routers.locations import router as locations_router
+from backend.app.routers.projects import router as projects_router
+from backend.app.routers.sellers import router as sellers_router
 
 ENCODERS_BY_TYPE[Decimal] = format_decimal
 
@@ -66,6 +69,9 @@ def create_app(
     register_exception_handlers(app)
     app.include_router(auth_router)
     app.include_router(organization_router)
+    app.include_router(sellers_router)
+    app.include_router(projects_router)
+    app.include_router(locations_router)
 
     for router in routers:
         app.include_router(router)
