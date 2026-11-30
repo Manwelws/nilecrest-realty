@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { roleLabels, type AgentProfile } from "./api/auth";
+import ClientsWorkspace from "./ClientsWorkspace";
 import HealthCheck from "./HealthCheck";
 import { Brand } from "./LoginPage";
 import { AppLink, canAccessWorkspace, dashboardPath, workspaces, type Navigate } from "./navigation";
@@ -120,6 +121,13 @@ export default function WorkspaceShell({
               </p>
               <AppLink href={dashboardPath} navigate={navigate} className="secondary-button">Back to Dashboard</AppLink>
             </section>
+          ) : page.path === "/clients" ? (
+            <ClientsWorkspace
+              token={token}
+              agent={agent}
+              onError={onError}
+              onSuccess={onSuccess}
+            />
           ) : page.path === "/sellers" ? (
             <SellersWorkspace
               token={token}
