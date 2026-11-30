@@ -16,7 +16,7 @@ interface Workspace {
 
 export const workspaces: readonly Workspace[] = [
   { path: dashboardPath, label: "Dashboard", title: "Dashboard" },
-  { path: "/properties", label: "Properties", title: "Properties", empty: "Property listings will appear here." },
+  { path: "/properties", label: "Properties", title: "Properties" },
   { path: "/deals", label: "Deals", title: "Deals", empty: "Finalized deals will appear here." },
   { path: "/clients", label: "Clients", title: "Clients", empty: "The client directory will appear here." },
   { path: "/sellers", label: "Sellers, Projects & Locations", title: "Sellers, Projects & Locations" },

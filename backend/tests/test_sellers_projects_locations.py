@@ -43,6 +43,7 @@ class TsqlCompatCursor:
         return self._inner.description
 
     def execute(self, sql: str, params=()):
+        sql = sql.replace(" WITH (UPDLOCK, HOLDLOCK)", "")
         stripped = sql.strip()
         if stripped.upper() == "SELECT CAST(SCOPE_IDENTITY() AS INT)":
             self._inner.execute("SELECT last_insert_rowid()")

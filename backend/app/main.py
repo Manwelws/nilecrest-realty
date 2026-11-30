@@ -23,6 +23,7 @@ from backend.app.organization import router as organization_router
 from backend.app.routers.clients import router as clients_router
 from backend.app.routers.locations import router as locations_router
 from backend.app.routers.projects import router as projects_router
+from backend.app.routers.properties import router as properties_router
 from backend.app.routers.sellers import router as sellers_router
 
 ENCODERS_BY_TYPE[Decimal] = format_decimal
@@ -74,6 +75,7 @@ def create_app(
     app.include_router(projects_router)
     app.include_router(locations_router)
     app.include_router(clients_router)
+    app.include_router(properties_router)
 
     for router in routers:
         app.include_router(router)

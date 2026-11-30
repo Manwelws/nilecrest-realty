@@ -163,6 +163,11 @@ it("keeps the new workspace open after a superseded session check fails", async 
       if (rejectPreviousCheck) return json(admin);
       return new Promise<Response>((resolve) => { rejectPreviousCheck = resolve; });
     }
+    const path = new URL(String(url), "http://localhost").pathname;
+    if (["/api/properties", "/api/locations", "/api/projects", "/api/sellers"].includes(path)) {
+      return json({ items: [], total: 0, limit: 50, offset: 0 });
+    }
+    if (path === "/api/agents" || path === "/api/teams") return json([]);
     return json({ status: "ok", database: "connected" });
   });
   render(<App />);
