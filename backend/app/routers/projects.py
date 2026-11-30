@@ -127,8 +127,9 @@ def update_project(
     body: ProjectPayload,
     cursor: Cursor,
 ) -> ProjectResponse:
+    # Property writes take the same Project lock before resolving a Primary Seller.
     cursor.execute(
-        "SELECT project_id, owner_id FROM dbo.project WHERE project_id = ?",
+        "SELECT project_id, owner_id FROM dbo.project WITH (UPDLOCK, HOLDLOCK) WHERE project_id = ?",
         (project_id,),
     )
     existing = row_to_dict(cursor, cursor.fetchone())
