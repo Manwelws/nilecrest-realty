@@ -109,11 +109,14 @@ export default function App() {
         <LoginPage banner={banner} submitting={submitting} onSignIn={handleSignIn} />
       ) : session.kind === "active" ? (
         <WorkspaceShell
+          token={session.token}
           agent={session.agent}
           path={session.location.path}
           verifying={verifying}
           navigate={navigate}
           banner={banner}
+          onError={setError}
+          onSuccess={setToast}
           onSignOut={handleSignOut}
         />
       ) : (

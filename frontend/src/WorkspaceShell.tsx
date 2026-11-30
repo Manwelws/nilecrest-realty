@@ -3,17 +3,31 @@ import { roleLabels, type AgentProfile } from "./api/auth";
 import HealthCheck from "./HealthCheck";
 import { Brand } from "./LoginPage";
 import { AppLink, canAccessWorkspace, dashboardPath, workspaces, type Navigate } from "./navigation";
+import SellersWorkspace from "./SellersWorkspace";
 
 interface WorkspaceShellProps {
+  token: string;
   agent: AgentProfile;
   path: string;
   verifying: boolean;
   navigate: Navigate;
   banner: ReactNode;
+  onError: (message: string | undefined) => void;
+  onSuccess: (message: string) => void;
   onSignOut: () => void;
 }
 
-export default function WorkspaceShell({ agent, path, verifying, navigate, banner, onSignOut }: WorkspaceShellProps) {
+export default function WorkspaceShell({
+  token,
+  agent,
+  path,
+  verifying,
+  navigate,
+  banner,
+  onError,
+  onSuccess,
+  onSignOut,
+}: WorkspaceShellProps) {
   const drawer = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const previousPath = useRef(path);
@@ -106,6 +120,13 @@ export default function WorkspaceShell({ agent, path, verifying, navigate, banne
               </p>
               <AppLink href={dashboardPath} navigate={navigate} className="secondary-button">Back to Dashboard</AppLink>
             </section>
+          ) : page.path === "/sellers" ? (
+            <SellersWorkspace
+              token={token}
+              role={agent.role}
+              onError={onError}
+              onSuccess={onSuccess}
+            />
           ) : page.empty ? (
             <p className="rounded-lg border border-slate-200 bg-white p-5 text-sm text-slate-600 sm:p-6">{page.empty}</p>
           ) : (
