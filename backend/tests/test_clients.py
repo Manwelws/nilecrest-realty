@@ -124,9 +124,32 @@ def brokerage_db(tmp_path):
                 type TEXT NOT NULL CHECK (type IN ('end_user', 'investor', 'corporate')),
                 created_at TEXT NOT NULL DEFAULT '2026-02-01T00:00:00'
             );
+            CREATE TABLE project (
+                project_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                owner_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT '2026-02-01T00:00:00'
+            );
+            CREATE TABLE location (
+                location_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                city TEXT NOT NULL,
+                area TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT '2026-02-01T00:00:00'
+            );
             CREATE TABLE property (
                 property_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                title TEXT NOT NULL
+                agent_id INTEGER NOT NULL REFERENCES agent(agent_id),
+                owner_id INTEGER NOT NULL,
+                project_id INTEGER REFERENCES project(project_id),
+                location_id INTEGER NOT NULL REFERENCES location(location_id),
+                type TEXT NOT NULL,
+                category TEXT NOT NULL,
+                area_sqm NUMERIC NOT NULL,
+                price NUMERIC NOT NULL,
+                finishing_level TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'available',
+                delivery_date TEXT,
+                created_at TEXT NOT NULL DEFAULT '2026-02-01T00:00:00'
             );
             CREATE TABLE deal (
                 deal_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -168,10 +191,24 @@ def brokerage_db(tmp_path):
             ],
         )
         conn.executemany(
-            "INSERT INTO property (property_id, title) VALUES (?, ?)",
+            "INSERT INTO project (project_id, owner_id, name) VALUES (?, ?, ?)",
             [
-                (100, "Mivida Villa A1"),
-                (101, "Villette Twin House B4"),
+                (1, 10, "Villette"),
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO location (location_id, city, area) VALUES (?, ?, ?)",
+            [
+                (1, "Cairo", "Fifth Settlement"),
+            ],
+        )
+        conn.executemany(
+            """INSERT INTO property
+                 (property_id, agent_id, owner_id, project_id, location_id, type, category, area_sqm, price, finishing_level, status, delivery_date)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            [
+                (100, 4, 10, None, 1, "villa", "resale", "350.00", "10000000.00", "fully_finished", "sold", None),
+                (101, 5, 10, 1, 1, "twin_house", "primary", "260.00", "5000000.00", "semi_finished", "sold", "2027-06-01"),
             ],
         )
         conn.executemany(
@@ -258,6 +295,10 @@ def test_list_clients_filters_search_and_phone_lookup(client: TestClient):
     bad_phone = client.get("/api/clients", params={"phone": "not-a-phone"}, headers=headers)
     assert bad_phone.status_code == 422
 
+    # Whitespace-only phone query param -> 422
+    blank_phone = client.get("/api/clients", params={"phone": " "}, headers=headers)
+    assert blank_phone.status_code == 422
+
     # Type & team_id filters
     corp = client.get("/api/clients", params={"type": "corporate", "team_id": 20}, headers=headers)
     assert corp.status_code == 200
@@ -273,7 +314,8 @@ def test_get_client_detail_returns_recent_deals_and_404_when_missing(client: Tes
     assert detail["client_id"] == 1
     assert detail["can_edit"] is False
     assert [d["deal_id"] for d in detail["recent_deals"]] == [11, 10]
-    assert detail["recent_deals"][0]["property_title"] == "Villette Twin House B4"
+    assert detail["recent_deals"][0]["property_title"] == "Villette · Twin House (Primary) · Fifth Settlement, Cairo"
+    assert detail["recent_deals"][1]["property_title"] == "Villa (Resale) · Fifth Settlement, Cairo"
     assert detail["recent_deals"][0]["final_price"] == "5000000.00"
 
     missing = client.get("/api/clients/9999", headers=headers)

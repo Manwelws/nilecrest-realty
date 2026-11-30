@@ -39,6 +39,31 @@ const TYPE_CHIPS: Array<{ value: ClientType; label: string }> = [
   { value: "corporate", label: "Corporate" },
 ];
 
+function FilterChip({
+  active,
+  label,
+  onClick,
+}: {
+  active: boolean;
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+        active
+          ? "border-teal-700 bg-teal-700 text-white"
+          : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+      }`}
+    >
+      {label}
+    </button>
+  );
+}
+
 export default function ClientsWorkspace({
   token,
   agent,
@@ -155,52 +180,31 @@ export default function ClientsWorkspace({
         </div>
 
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Quick filters">
-          <button
-            type="button"
-            aria-pressed={!onlyMine && !typeFilter}
+          <FilterChip
+            active={!onlyMine && !typeFilter}
+            label="All Clients"
             onClick={clearFilters}
-            className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-              !onlyMine && !typeFilter
-                ? "border-teal-700 bg-teal-700 text-white"
-                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-            }`}
-          >
-            All Clients
-          </button>
-          <button
-            type="button"
-            aria-pressed={onlyMine}
+          />
+          <FilterChip
+            active={onlyMine}
+            label="My Clients"
             onClick={() => {
               setOnlyMine((prev) => !prev);
               setOffset(0);
             }}
-            className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-              onlyMine
-                ? "border-teal-700 bg-teal-700 text-white"
-                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-            }`}
-          >
-            My Clients
-          </button>
+          />
           {TYPE_CHIPS.map((chip) => {
             const active = typeFilter === chip.value;
             return (
-              <button
+              <FilterChip
                 key={chip.value}
-                type="button"
-                aria-pressed={active}
+                active={active}
+                label={chip.label}
                 onClick={() => {
                   setTypeFilter(active ? "" : chip.value);
                   setOffset(0);
                 }}
-                className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                  active
-                    ? "border-teal-700 bg-teal-700 text-white"
-                    : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-                }`}
-              >
-                {chip.label}
-              </button>
+              />
             );
           })}
         </div>

@@ -12,9 +12,42 @@ import ModalDialog from "../ModalDialog";
 import { CatalogModalFooter, formatCatalogError } from "../sellers/catalogShared";
 
 function formatEgp(amount: string): string {
-  const num = Number(amount);
-  if (!Number.isFinite(num)) return `${amount} EGP`;
-  return `${num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} EGP`;
+  const trimmed = amount.trim();
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(trimmed);
+  if (!match) return `${amount} EGP`;
+  const [, sign, intPart, fracPart = ""] = match;
+  const groupedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const paddedFrac = (fracPart + "00").slice(0, 2);
+  return `${sign}${groupedInt}.${paddedFrac} EGP`;
+}
+
+function useScopedActiveAgents(enabled: boolean, token: string, caller: AgentProfile) {
+  const [agents, setAgents] = useState<AgentProfile[]>([]);
+  const [loadingAgents, setLoadingAgents] = useState(false);
+
+  useEffect(() => {
+    if (!enabled) {
+      setLoadingAgents(false);
+      return;
+    }
+    setLoadingAgents(true);
+    const controller = new AbortController();
+    const teamScope = caller.role === "team_lead" && caller.team_id !== null ? caller.team_id : undefined;
+    void fetchActiveAgents(token, teamScope, controller.signal).then(
+      (list) => {
+        if (!controller.signal.aborted) {
+          setAgents(list);
+          setLoadingAgents(false);
+        }
+      },
+      () => {
+        if (!controller.signal.aborted) setLoadingAgents(false);
+      },
+    );
+    return () => controller.abort();
+  }, [enabled, token, caller.role, caller.team_id]);
+
+  return { agents, loadingAgents };
 }
 
 export function ClientFormModal({
@@ -43,10 +76,10 @@ export function ClientFormModal({
   const [email, setEmail] = useState("");
   const [type, setType] = useState<ClientType>("end_user");
   const [assignedAgentId, setAssignedAgentId] = useState<string>("");
-  const [agents, setAgents] = useState<AgentProfile[]>([]);
 
   const canAssignOnCreate =
     !editing && (agent.role === "team_lead" || agent.role === "branch_manager" || agent.role === "admin");
+  const { agents } = useScopedActiveAgents(open && canAssignOnCreate, token, agent);
 
   const baseId = useId();
 
@@ -58,21 +91,6 @@ export function ClientFormModal({
     setType(editing?.type ?? "end_user");
     setAssignedAgentId(String(agent.agent_id));
   }, [open, editing, agent.agent_id]);
-
-  useEffect(() => {
-    if (!open || !canAssignOnCreate) return;
-    const controller = new AbortController();
-    const teamScope = agent.role === "team_lead" && agent.team_id !== null ? agent.team_id : undefined;
-    void fetchActiveAgents(token, teamScope, controller.signal).then(
-      (list) => {
-        if (!controller.signal.aborted) setAgents(list);
-      },
-      () => {
-        // Non-blocking: falls back to current agent
-      },
-    );
-    return () => controller.abort();
-  }, [open, canAssignOnCreate, token, agent.role, agent.team_id]);
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -217,29 +235,13 @@ export function ReassignClientModal({
   onConfirm: (agentId: number) => void;
 }) {
   const [targetAgentId, setTargetAgentId] = useState("");
-  const [agents, setAgents] = useState<AgentProfile[]>([]);
-  const [loadingAgents, setLoadingAgents] = useState(false);
+  const { agents, loadingAgents } = useScopedActiveAgents(Boolean(client), token, caller);
   const selectId = useId();
 
   useEffect(() => {
     if (!client) return;
     setTargetAgentId(String(client.agent_id));
-    setLoadingAgents(true);
-    const controller = new AbortController();
-    const teamScope = caller.role === "team_lead" && caller.team_id !== null ? caller.team_id : undefined;
-    void fetchActiveAgents(token, teamScope, controller.signal).then(
-      (list) => {
-        if (!controller.signal.aborted) {
-          setAgents(list);
-          setLoadingAgents(false);
-        }
-      },
-      () => {
-        if (!controller.signal.aborted) setLoadingAgents(false);
-      },
-    );
-    return () => controller.abort();
-  }, [client, token, caller.role, caller.team_id]);
+  }, [client]);
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
