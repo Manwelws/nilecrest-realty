@@ -354,6 +354,17 @@ def test_create_seller_enforces_rbac_normalizes_phone_and_validates_email(client
     )
     assert bad_email.status_code == 422
 
+    bad_owner_type = client.post(
+        "/api/sellers",
+        json={
+            "name": "Invalid Type Seller",
+            "owner_type": "corporate",
+            "contact_details": {"phone": "01012345678", "email": "corp@example.eg"},
+        },
+        headers=senior_headers,
+    )
+    assert bad_owner_type.status_code == 422
+
 
 def test_update_seller_blocks_developer_to_individual_when_projects_exist(client: TestClient):
     broker_headers = auth_headers(client, "broker.cairo@nilecrest.eg")
@@ -481,13 +492,17 @@ def test_projects_list_filter_create_and_update_invariants(client: TestClient):
         == 404
     )
 
-    # Project 1 (Mivida, owner_id=1) is referenced by Property 1 -> changing owner_id returns 409
+    # Project 1 (Mivida, owner_id=1) is referenced by Primary Property 1 -> changing owner_id returns 409
     owner_change_conflict = client.put(
         "/api/projects/1",
         json={"owner_id": 2, "name": "Mivida"},
         headers=senior_headers,
     )
     assert owner_change_conflict.status_code == 409
+    assert (
+        owner_change_conflict.json()["detail"]
+        == "Cannot change Project Seller while Primary Properties reference this Project."
+    )
 
     # Renaming Project 1 while keeping same owner_id=1 succeeds
     renamed = client.put(
@@ -588,3 +603,95 @@ def test_locations_list_filter_create_update_and_duplicate_conflict(client: Test
 @pytest.mark.parametrize("path", ["/api/sellers", "/api/projects", "/api/locations"])
 def test_catalog_endpoints_require_authentication(client: TestClient, path: str):
     assert client.get(path).status_code == 401
+
+
+def test_update_project_owner_guard_only_blocks_primary_properties(client: TestClient, brokerage_db):
+    with sqlite3.connect(brokerage_db) as conn:
+        conn.execute(
+            "INSERT INTO property (property_id, project_id, owner_id, location_id, category) VALUES (?, ?, ?, ?, ?)",
+            (2, 3, 2, 1, "resale"),
+        )
+
+    senior_headers = auth_headers(client, "senior.cairo@nilecrest.eg")
+
+    # Project 1 has a Primary Property -> changing owner_id is rejected with 409
+    primary_conflict = client.put(
+        "/api/projects/1",
+        json={"owner_id": 2, "name": "Mivida"},
+        headers=senior_headers,
+    )
+    assert primary_conflict.status_code == 409
+    assert (
+        primary_conflict.json()["detail"]
+        == "Cannot change Project Seller while Primary Properties reference this Project."
+    )
+
+    # Project 3 only has a Resale Property -> changing owner_id is allowed
+    resale_allowed = client.put(
+        "/api/projects/3",
+        json={"owner_id": 1, "name": "Villette"},
+        headers=senior_headers,
+    )
+    assert resale_allowed.status_code == 200
+    assert resale_allowed.json()["owner_id"] == 1
+    assert resale_allowed.json()["owner_name"] == "Emaar Misr"
+
+
+def test_branch_manager_can_create_and_update_sellers_projects_and_locations(client: TestClient):
+    manager_headers = auth_headers(client, "manager@nilecrest.eg")
+
+    created_seller = client.post(
+        "/api/sellers",
+        json={
+            "name": "Mountain View",
+            "owner_type": "developer",
+            "contact_details": {"phone": "01055667788", "email": "sales@mountainview.eg"},
+        },
+        headers=manager_headers,
+    )
+    assert created_seller.status_code == 201
+    seller_id = created_seller.json()["owner_id"]
+
+    updated_seller = client.put(
+        f"/api/sellers/{seller_id}",
+        json={
+            "name": "Mountain View Egypt",
+            "owner_type": "developer",
+            "contact_details": {"phone": "01055667788", "email": "partners@mountainview.eg"},
+        },
+        headers=manager_headers,
+    )
+    assert updated_seller.status_code == 200
+    assert updated_seller.json()["name"] == "Mountain View Egypt"
+
+    created_project = client.post(
+        "/api/projects",
+        json={"owner_id": seller_id, "name": "iCity"},
+        headers=manager_headers,
+    )
+    assert created_project.status_code == 201
+    project_id = created_project.json()["project_id"]
+
+    updated_project = client.put(
+        f"/api/projects/{project_id}",
+        json={"owner_id": seller_id, "name": "iCity New Cairo"},
+        headers=manager_headers,
+    )
+    assert updated_project.status_code == 200
+    assert updated_project.json()["name"] == "iCity New Cairo"
+
+    created_location = client.post(
+        "/api/locations",
+        json={"city": "Alexandria", "area": "Smouha"},
+        headers=manager_headers,
+    )
+    assert created_location.status_code == 201
+    location_id = created_location.json()["location_id"]
+
+    updated_location = client.put(
+        f"/api/locations/{location_id}",
+        json={"city": "Alexandria", "area": "Kafr Abdo"},
+        headers=manager_headers,
+    )
+    assert updated_location.status_code == 200
+    assert updated_location.json()["area"] == "Kafr Abdo"

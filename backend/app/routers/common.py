@@ -1,17 +1,19 @@
-"""Shared router helpers for pagination, LIKE escaping, and RBAC checks."""
+"""Shared router helpers for pagination, LIKE escaping, validation, and RBAC checks."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Annotated, Any, Generic, TypeVar
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Path, Query
 from pydantic import BaseModel
 
 from backend.app.auth import ActiveAgent, AgentProfile, AgentRole
+from backend.app.db import row_to_dict, rows_to_dicts
 
 T = TypeVar("T")
 
-PositiveIntId = Annotated[int, Query(ge=1, le=2_147_483_647)]
+PathId = Annotated[int, Path(ge=1, le=2_147_483_647)]
 OptionalIntIdFilter = Annotated[int | None, Query(ge=1, le=2_147_483_647)]
 SearchQuery = Annotated[str | None, Query(max_length=255)]
 LimitParam = Annotated[int, Query(ge=1, le=200)]
@@ -58,9 +60,70 @@ def require_catalog_editor(agent: ActiveAgent) -> AgentProfile:
 CatalogEditor = Annotated[AgentProfile, Depends(require_catalog_editor)]
 
 
+def strip_non_blank(value: str, label: str) -> str:
+    """Trim surrounding whitespace and reject blank strings."""
+    trimmed = value.strip()
+    if not trimmed:
+        raise ValueError(f"{label} cannot be blank")
+    return trimmed
+
+
+def strip_optional_text(value: Any) -> Any:
+    """Trim optional text fields, converting whitespace-only strings to None."""
+    if value is None or not isinstance(value, str):
+        return value
+    return value.strip() or None
+
+
 def fetch_scalar_int(cursor: Any) -> int:
     """Read a single integer scalar from the current cursor result."""
     row = cursor.fetchone()
     if row is None or row[0] is None:
         raise HTTPException(status_code=500, detail="Unexpected empty database scalar result.")
     return int(row[0])
+
+
+def fetch_one_or_404(
+    cursor: Any,
+    sql: str,
+    params: tuple[Any, ...],
+    *,
+    not_found_detail: str,
+    row_mapper: Callable[[dict[str, Any]], T],
+) -> T:
+    """Execute a single-row query or raise 404 when no row is returned."""
+    cursor.execute(sql, params)
+    row = row_to_dict(cursor, cursor.fetchone())
+    if row is None:
+        raise HTTPException(status_code=404, detail=not_found_detail)
+    return row_mapper(row)
+
+
+def paginate_query(
+    cursor: Any,
+    *,
+    from_sql: str,
+    select_sql: str,
+    where_sql: str,
+    order_by_sql: str,
+    params: tuple[Any, ...],
+    limit: int,
+    offset: int,
+    row_mapper: Callable[[dict[str, Any]], T],
+) -> PaginatedResponse[T]:
+    """Execute COUNT(*) and OFFSET/FETCH queries and wrap results in PaginatedResponse."""
+    cursor.execute(f"SELECT COUNT(*) {from_sql} {where_sql}", params)
+    total = fetch_scalar_int(cursor)
+
+    cursor.execute(
+        f"""
+        {select_sql}
+        {from_sql}
+        {where_sql}
+        ORDER BY {order_by_sql}
+        OFFSET CAST(? AS INT) ROWS FETCH NEXT CAST(? AS INT) ROWS ONLY
+        """,
+        (*params, offset, limit),
+    )
+    items = [row_mapper(row) for row in rows_to_dicts(cursor)]
+    return PaginatedResponse(items=items, total=total, limit=limit, offset=offset)
