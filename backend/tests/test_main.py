@@ -28,6 +28,7 @@ class FakeCursor:
 class FakeConnection:
     def __init__(self, cursor):
         self._cursor = cursor
+        self.closed = False
 
     def cursor(self):
         return self._cursor
@@ -39,7 +40,7 @@ class FakeConnection:
         pass
 
     def close(self):
-        pass
+        self.closed = True
 
 
 def test_health_endpoint_returns_200_when_select_1_succeeds():
@@ -63,6 +64,20 @@ def test_health_endpoint_returns_503_when_database_unavailable():
     response = client.get("/api/health")
     assert response.status_code == 503
     assert response.json() == {"detail": "SQL Server connection unavailable"}
+
+
+def test_health_endpoint_closes_connection_when_cursor_creation_fails(monkeypatch):
+    conn = FakeConnection(FakeCursor())
+
+    def failing_cursor():
+        raise pyodbc.OperationalError("08001", "Cannot open a cursor")
+
+    monkeypatch.setattr(conn, "cursor", failing_cursor)
+    app = create_app(conn_factory=lambda: conn)
+    response = TestClient(app).get("/api/health")
+
+    assert response.status_code == 503
+    assert conn.closed
 
 
 def test_global_pyodbc_error_handler_maps_sql_errors_to_json():

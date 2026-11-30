@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import closing
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -72,14 +73,9 @@ def create_app(
     @app.get("/api/health")
     def health_check() -> JSONResponse:
         try:
-            conn = conn_factory()
-            cursor = conn.cursor()
-            try:
+            with closing(conn_factory()) as conn, closing(conn.cursor()) as cursor:
                 cursor.execute("SELECT 1")
                 cursor.fetchone()
-            finally:
-                cursor.close()
-                conn.close()
         except (pyodbc.Error, OSError):
             return JSONResponse(
                 status_code=503,

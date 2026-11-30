@@ -1,6 +1,7 @@
 import pytest
 
 from db_init import (
+    SEEDED_TABLES,
     build_connection_string,
     init_database,
     split_go_batches,
@@ -28,7 +29,7 @@ def test_split_go_batches_handles_standalone_go_and_comments():
     GO
     CREATE TABLE dbo.a (id INT);
     go -- trailing comment
-      GO  
+      GO\x20\x20
     -- Just a comment batch
     CREATE TRIGGER dbo.t ON dbo.a AFTER INSERT AS
     BEGIN
@@ -76,7 +77,8 @@ class FakeCursor:
 
     def fetchone(self):
         if self._scalar_results:
-            return (self._scalar_results.pop(0),)
+            result = self._scalar_results.pop(0)
+            return (result,) if isinstance(result, int) else result
         return None
 
     def fetchall(self):
@@ -92,6 +94,7 @@ class FakeConnection:
     def __init__(self, cursor: FakeCursor):
         self._cursor = cursor
         self.commits = 0
+        self.rollbacks = 0
         self.closed = False
 
     def cursor(self):
@@ -100,11 +103,20 @@ class FakeConnection:
     def commit(self):
         self.commits += 1
 
+    def rollback(self):
+        self.rollbacks += 1
+
     def close(self):
         self.closed = True
 
 
-def test_init_database_skips_schema_and_seed_when_already_initialized(tmp_path):
+@pytest.mark.parametrize(
+    "results, records_completion",
+    [([(101, 1)], False), ([(101, None), 1], True)],
+)
+def test_init_database_skips_schema_and_seed_when_already_initialized(
+    tmp_path, results, records_completion
+):
     schema_file = tmp_path / "schema.sql"
     seed_file = tmp_path / "seed.sql"
     schema_file.write_text("CREATE TABLE dbo.branch (id INT);\nGO\n", encoding="utf-8")
@@ -113,8 +125,7 @@ def test_init_database_skips_schema_and_seed_when_already_initialized(tmp_path):
     # master: DB_ID(?) returns 5 (already exists)
     master_cursor = FakeCursor(scalar_results=[5])
     master_conn = FakeConnection(master_cursor)
-    # target: OBJECT_ID('dbo.branch', 'U') returns 101 (already initialized)
-    target_cursor = FakeCursor(scalar_results=[101])
+    target_cursor = FakeCursor(scalar_results=results)
     target_conn = FakeConnection(target_cursor)
 
     calls = []
@@ -142,10 +153,70 @@ def test_init_database_skips_schema_and_seed_when_already_initialized(tmp_path):
     assert result["status"] == "skipped"
     assert calls[0][1] is True  # master autocommit=True
     assert calls[1][1] is False  # target autocommit=False
-    assert target_conn.commits == 1  # SET XACT_ABORT ON ... commit
+    assert target_conn.commits == 2
     executed_sql = "\n".join(sql for sql, _ in target_cursor.executed)
     assert "CREATE TABLE dbo.branch" not in executed_sql
     assert "INSERT INTO dbo.branch" not in executed_sql
+    assert ("sp_addextendedproperty" in executed_sql) is records_completion
+
+
+def test_init_database_seeds_an_empty_legacy_schema(tmp_path):
+    seed_file = tmp_path / "seed.sql"
+    seed_file.write_text("INSERT INTO dbo.branch VALUES (1);\n", encoding="utf-8")
+    master_conn = FakeConnection(FakeCursor(scalar_results=[5]))
+    probe_results = [(101, None), *[None] * len(SEEDED_TABLES)]
+    target_cursor = FakeCursor(scalar_results=probe_results + [1] * len(SEEDED_TABLES))
+    target_conn = FakeConnection(target_cursor)
+
+    def fake_connect(_conn_str, *, autocommit):
+        return master_conn if autocommit else target_conn
+
+    result = init_database(
+        schema_path=tmp_path / "unused-schema.sql",
+        seed_path=seed_file,
+        connect_fn=fake_connect,
+        env={},
+    )
+
+    assert result["status"] == "initialized"
+    assert result["schema_batches"] == 0
+    assert result["seed_batches"] == 1
+    assert result["counts"]["branch"] == 1
+    assert target_conn.commits == 2
+
+
+def test_init_database_rolls_back_schema_when_seed_fails(tmp_path):
+    schema_file = tmp_path / "schema.sql"
+    seed_file = tmp_path / "seed.sql"
+    schema_file.write_text("CREATE TABLE dbo.branch (id INT);\n", encoding="utf-8")
+    seed_file.write_text("INSERT INTO dbo.branch VALUES (1);\n", encoding="utf-8")
+
+    class FailingSeedCursor(FakeCursor):
+        def execute(self, sql, params=()):
+            super().execute(sql, params)
+            if sql.startswith("INSERT"):
+                raise RuntimeError("seed failed")
+            return self
+
+    master_conn = FakeConnection(FakeCursor(scalar_results=[5]))
+    target_cursor = FailingSeedCursor(scalar_results=[(None, None)])
+    target_conn = FakeConnection(target_cursor)
+
+    def fake_connect(_conn_str, *, autocommit):
+        return master_conn if autocommit else target_conn
+
+    with pytest.raises(RuntimeError, match="seed failed"):
+        init_database(
+            schema_path=schema_file,
+            seed_path=seed_file,
+            connect_fn=fake_connect,
+            env={},
+        )
+
+    statements = [sql for sql, _ in target_cursor.executed]
+    assert "CREATE TABLE dbo.branch (id INT);" in statements
+    assert target_conn.commits == 1  # Session setup only.
+    assert target_conn.rollbacks == 1
 
 
 def test_init_database_reset_drops_creates_and_runs_batches(tmp_path):
@@ -159,7 +230,7 @@ def test_init_database_reset_drops_creates_and_runs_batches(tmp_path):
 
     master_cursor = FakeCursor(scalar_results=[5])  # DB_ID(?) exists
     master_conn = FakeConnection(master_cursor)
-    target_cursor = FakeCursor(scalar_results=[1, 1, 0, 0, 0, 0, 0, 0, 0])
+    target_cursor = FakeCursor(scalar_results=[(None, None), 1, 1, *[0] * 7])
     target_conn = FakeConnection(target_cursor)
 
     def fake_connect(conn_str: str, autocommit: bool = False):
@@ -191,4 +262,4 @@ def test_init_database_reset_drops_creates_and_runs_batches(tmp_path):
     assert any("CREATE TABLE dbo.branch" in s for s in target_sql)
     assert any("CREATE TABLE dbo.team" in s for s in target_sql)
     assert any("INSERT INTO dbo.branch" in s for s in target_sql)
-    assert target_conn.commits >= 3  # session settings + schema + seed
+    assert target_conn.commits == 2  # Session setup and the schema/seed transaction.

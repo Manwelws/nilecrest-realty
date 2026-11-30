@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from typing import Annotated, Any, Callable, Iterator, Mapping
@@ -53,14 +53,15 @@ def get_connection(
     """Open a pyodbc connection with autocommit=False and required T-SQL session flags."""
     conn_str = build_odbc_connection_string(env)
     conn = connect_fn(conn_str, autocommit=False)
-    cursor = conn.cursor()
     try:
-        cursor.execute(
-            "SET XACT_ABORT ON; SET ANSI_NULLS ON; SET QUOTED_IDENTIFIER ON;"
-        )
-        conn.commit()
-    finally:
-        cursor.close()
+        with closing(conn.cursor()) as cursor:
+            cursor.execute(
+                "SET XACT_ABORT ON; SET ANSI_NULLS ON; SET QUOTED_IDENTIFIER ON;"
+            )
+            conn.commit()
+    except Exception:
+        conn.close()
+        raise
     return conn
 
 
@@ -69,17 +70,13 @@ def db_transaction(
     conn_factory: Callable[[], Any] = get_connection,
 ) -> Iterator[Any]:
     """Yield a cursor inside a DB-API transaction; commit on success or rollback on error."""
-    conn = conn_factory()
-    cursor = conn.cursor()
-    try:
-        yield cursor
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        cursor.close()
-        conn.close()
+    with closing(conn_factory()) as conn, closing(conn.cursor()) as cursor:
+        try:
+            yield cursor
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
 
 
 def get_db_cursor(request: Request) -> Iterator[Any]:

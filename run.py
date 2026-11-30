@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from contextlib import closing
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -30,14 +31,9 @@ def verify_frontend_dist(dist_index_path: Path = DEFAULT_DIST_INDEX) -> Path:
 
 
 def _check_db_connectivity(conn_factory: Callable[[], Any]) -> None:
-    conn = conn_factory()
-    cursor = conn.cursor()
-    try:
+    with closing(conn_factory()) as conn, closing(conn.cursor()) as cursor:
         cursor.execute("SELECT 1")
         cursor.fetchone()
-    finally:
-        cursor.close()
-        conn.close()
 
 
 def main(

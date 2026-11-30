@@ -6,6 +6,7 @@ import argparse
 import os
 import re
 import sys
+from contextlib import closing
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -18,6 +19,7 @@ DEFAULT_SEED_PATH = ROOT_DIR / "sql" / "seed.sql"
 
 DB_NAME_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 GO_LINE_PATTERN = re.compile(r"^\s*GO\s*(?:--.*)?$", re.IGNORECASE)
+BOOTSTRAP_COMPLETE_PROPERTY = "NileCrestBootstrapComplete"
 
 SEEDED_TABLES = (
     "branch",
@@ -94,14 +96,20 @@ def build_connection_string(
     )
 
 
-def _execute_sql_file(cursor: Any, conn: Any, file_path: Path) -> int:
-    """Execute all GO-delimited batches from a SQL file and commit."""
+def _execute_sql_file(cursor: Any, file_path: Path) -> int:
+    """Execute all GO-delimited batches from a SQL file."""
     sql_text = file_path.read_text(encoding="utf-8")
     batches = split_go_batches(sql_text)
     for batch in batches:
         cursor.execute(batch)
-    conn.commit()
     return len(batches)
+
+
+def _mark_bootstrap_complete(cursor: Any) -> None:
+    cursor.execute(
+        "EXEC sys.sp_addextendedproperty @name = ?, @value = 1",
+        (BOOTSTRAP_COMPLETE_PROPERTY,),
+    )
 
 
 def init_database(
@@ -139,9 +147,9 @@ def init_database(
         trust_server_certificate=trust_cert,
     )
 
-    master_conn = connect_fn(master_conn_str, autocommit=True)
-    try:
-        master_cursor = master_conn.cursor()
+    with closing(connect_fn(master_conn_str, autocommit=True)) as master_conn, closing(
+        master_conn.cursor()
+    ) as master_cursor:
         master_cursor.execute("SELECT DB_ID(?)", (db_name,))
         row = master_cursor.fetchone()
         exists = row is not None and row[0] is not None
@@ -159,9 +167,6 @@ def init_database(
             master_cursor.execute(
                 f"CREATE DATABASE [{db_name}] COLLATE Latin1_General_100_CI_AS_SC_UTF8;"
             )
-        master_cursor.close()
-    finally:
-        master_conn.close()
 
     target_conn_str = build_connection_string(
         host=host,
@@ -174,36 +179,55 @@ def init_database(
         trust_server_certificate=trust_cert,
     )
 
-    target_conn = connect_fn(target_conn_str, autocommit=False)
-    try:
-        target_cursor = target_conn.cursor()
+    with closing(connect_fn(target_conn_str, autocommit=False)) as target_conn, closing(
+        target_conn.cursor()
+    ) as target_cursor:
         target_cursor.execute(
             "SET XACT_ABORT ON; SET ANSI_NULLS ON; SET QUOTED_IDENTIFIER ON;"
         )
         target_conn.commit()
 
-        target_cursor.execute("SELECT OBJECT_ID('dbo.branch', 'U')")
-        obj_row = target_cursor.fetchone()
-        already_initialized = obj_row is not None and obj_row[0] is not None
+        try:
+            target_cursor.execute(
+                "SELECT OBJECT_ID('dbo.branch', 'U'), "
+                "(SELECT 1 FROM sys.extended_properties WHERE class = 0 AND name = ?)",
+                (BOOTSTRAP_COMPLETE_PROPERTY,),
+            )
+            branch_id, complete = target_cursor.fetchone()
+            if branch_id is not None:
+                # Legacy bootstrap committed all seed rows together. Keep any
+                # populated legacy database and seed only an empty schema.
+                if not complete and any(
+                    target_cursor.execute(f"SELECT TOP (1) 1 FROM dbo.{table}").fetchone()
+                    is not None
+                    for table in SEEDED_TABLES
+                ):
+                    _mark_bootstrap_complete(target_cursor)
+                    complete = True
 
-        if already_initialized and not reset:
-            target_cursor.close()
-            return {
-                "status": "skipped",
-                "database": db_name,
-                "message": "Database already initialized; pass --reset to recreate",
-            }
+                if complete:
+                    target_conn.commit()
+                    return {
+                        "status": "skipped",
+                        "database": db_name,
+                        "message": "Database already initialized; pass --reset to recreate",
+                    }
 
-        schema_batches = _execute_sql_file(target_cursor, target_conn, schema_path)
-        seed_batches = _execute_sql_file(target_cursor, target_conn, seed_path)
+            schema_batches = (
+                _execute_sql_file(target_cursor, schema_path) if branch_id is None else 0
+            )
+            seed_batches = _execute_sql_file(target_cursor, seed_path)
+            _mark_bootstrap_complete(target_cursor)
 
-        counts: dict[str, int] = {}
-        for table in SEEDED_TABLES:
-            target_cursor.execute(f"SELECT COUNT(*) FROM dbo.{table}")
-            count_row = target_cursor.fetchone()
-            counts[table] = int(count_row[0]) if count_row else 0
+            counts: dict[str, int] = {}
+            for table in SEEDED_TABLES:
+                target_cursor.execute(f"SELECT COUNT(*) FROM dbo.{table}")
+                counts[table] = int(target_cursor.fetchone()[0])
+            target_conn.commit()
+        except Exception:
+            target_conn.rollback()
+            raise
 
-        target_cursor.close()
         return {
             "status": "initialized",
             "database": db_name,
@@ -211,8 +235,6 @@ def init_database(
             "seed_batches": seed_batches,
             "counts": counts,
         }
-    finally:
-        target_conn.close()
 
 
 def main(argv: list[str] | None = None) -> int:

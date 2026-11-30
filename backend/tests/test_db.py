@@ -83,6 +83,21 @@ def test_get_connection_configures_xact_abort_ansi_nulls_and_quoted_identifier()
     assert cursor.closed is True
 
 
+def test_get_connection_closes_connection_on_session_setup_failure(monkeypatch):
+    cursor = FakeCursor()
+    conn = FakeConnection(cursor)
+
+    def fail(_sql):
+        raise RuntimeError("session setup failed")
+
+    monkeypatch.setattr(cursor, "execute", fail)
+    with pytest.raises(RuntimeError, match="session setup failed"):
+        get_connection(connect_fn=lambda *_args, **_kwargs: conn, env={})
+
+    assert cursor.closed
+    assert conn.closed
+
+
 def test_db_transaction_commits_on_success_and_rolls_back_on_error():
     cursor = FakeCursor()
     conn = FakeConnection(cursor)
@@ -104,6 +119,20 @@ def test_db_transaction_commits_on_success_and_rolls_back_on_error():
     assert conn2.commits == 0
     assert conn2.rollbacks == 1
     assert conn2.closed is True
+
+
+def test_db_transaction_closes_connection_when_cursor_creation_fails(monkeypatch):
+    conn = FakeConnection(FakeCursor())
+
+    def fail():
+        raise RuntimeError("cursor creation failed")
+
+    monkeypatch.setattr(conn, "cursor", fail)
+    with pytest.raises(RuntimeError, match="cursor creation failed"):
+        with db_transaction(conn_factory=lambda: conn):
+            pytest.fail("Expected cursor creation to fail")
+
+    assert conn.closed
 
 
 def test_rows_to_dicts_maps_cursor_description_column_names():
