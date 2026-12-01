@@ -15,6 +15,21 @@ const admin = {
   created_at: "2026-02-01T00:00:00",
 };
 
+const emptyDashboard = {
+  inventory_by_status: { available: 0, reserved: 0, sold: 0, off_market: 0 },
+  inventory_by_category: { primary: 0, resale: 0 },
+  inventory_by_city: [],
+  deals_summary: {
+    deal_count: 0,
+    total_final_price: "0.00",
+    total_agency_commission: "0.00",
+    total_broker_commission: "0.00",
+  },
+  active_clients_count: 0,
+  top_closing_agents: [],
+  recent_deals: [],
+};
+
 function json(payload: unknown, status = 200) {
   return new Response(JSON.stringify(payload), {
     status,
@@ -35,6 +50,7 @@ it("fills demo credentials, signs in, and allows an admin to open Organization",
       return json({ access_token: "demo-token", token_type: "bearer", agent: admin });
     }
     if (url === "/api/auth/me") return json(admin);
+    if (String(url).startsWith("/api/dashboard/summary")) return json(emptyDashboard);
     return json({ status: "ok", database: "connected" });
   });
   window.history.replaceState(null, "", "/deals");
@@ -85,6 +101,7 @@ it("restores a Broker session, blocks a direct Organization URL, and recovers fr
         branch_name: "New Cairo HQ",
       });
     }
+    if (String(url).startsWith("/api/dashboard/summary")) return json(emptyDashboard);
     return json({ status: "ok", database: "connected" });
   });
 
@@ -134,6 +151,7 @@ it("uses the current Agent role before opening a guarded workspace", async () =>
       return json({ access_token: "demo-token", token_type: "bearer", agent: admin });
     }
     if (url === "/api/auth/me") return json(formerAdmin);
+    if (String(url).startsWith("/api/dashboard/summary")) return json(emptyDashboard);
     return json({ status: "ok", database: "connected" });
   });
   render(<App />);
@@ -164,6 +182,7 @@ it("keeps the new workspace open after a superseded session check fails", async 
       return new Promise<Response>((resolve) => { rejectPreviousCheck = resolve; });
     }
     const path = new URL(String(url), "http://localhost").pathname;
+    if (path === "/api/dashboard/summary") return json(emptyDashboard);
     if (["/api/properties", "/api/locations", "/api/projects", "/api/sellers"].includes(path)) {
       return json({ items: [], total: 0, limit: 50, offset: 0 });
     }
@@ -198,6 +217,7 @@ it.each([
       return json({ access_token: "demo-token", token_type: "bearer", agent: admin });
     }
     if (url === "/api/auth/me") return json({ detail }, status);
+    if (String(url).startsWith("/api/dashboard/summary")) return json(emptyDashboard);
     return json({ status: "ok", database: "connected" });
   });
   render(<App />);

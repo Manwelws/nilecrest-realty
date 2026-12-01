@@ -27,7 +27,7 @@ DbId = Annotated[int, Field(ge=1, le=2_147_483_647)]
 
 router = APIRouter(prefix="/api/deals", tags=["Deals"])
 
-_DEAL_SELECT = """
+DEAL_SELECT = """
     SELECT d.deal_id,
            d.agent_id, ca.full_name AS agent_name,
            ca.team_id, t.name AS team_name,
@@ -45,7 +45,7 @@ _DEAL_SELECT = """
            d.created_at
 """
 
-_DEAL_FROM = """
+DEAL_FROM = """
     FROM dbo.deal AS d
     JOIN dbo.agent AS ca ON ca.agent_id = d.agent_id
     LEFT JOIN dbo.team AS t ON t.team_id = ca.team_id
@@ -89,7 +89,7 @@ class DealResponse(BaseModel):
         return format_decimal(value)
 
 
-def _row_to_deal(row: dict[str, Any]) -> DealResponse:
+def row_to_deal(row: dict[str, Any]) -> DealResponse:
     return DealResponse(
         deal_id=row["deal_id"],
         agent_id=row["agent_id"],
@@ -130,7 +130,7 @@ def _can_view_deal(caller: AgentProfile, row: dict[str, Any]) -> bool:
     return False
 
 
-def _rbac_scope_sql(caller: AgentProfile) -> tuple[str | None, tuple[Any, ...]]:
+def deal_rbac_scope_sql(caller: AgentProfile) -> tuple[str | None, tuple[Any, ...]]:
     if caller.role in ("senior_broker", "branch_manager", "admin"):
         return None, ()
     if caller.role == "team_lead" and caller.team_id is not None:
@@ -167,7 +167,7 @@ def list_deals(
     conditions: list[str] = []
     params: list[Any] = []
 
-    scope_sql, scope_params = _rbac_scope_sql(agent)
+    scope_sql, scope_params = deal_rbac_scope_sql(agent)
     if scope_sql is not None:
         conditions.append(scope_sql)
         params.extend(scope_params)
@@ -187,14 +187,14 @@ def list_deals(
     where_sql = "WHERE " + " AND ".join(conditions) if conditions else ""
     return paginate_query(
         cursor,
-        from_sql=_DEAL_FROM,
-        select_sql=_DEAL_SELECT,
+        from_sql=DEAL_FROM,
+        select_sql=DEAL_SELECT,
         where_sql=where_sql,
         order_by_sql="d.deal_date DESC, d.deal_id DESC",
         params=tuple(params),
         limit=limit,
         offset=offset,
-        row_mapper=_row_to_deal,
+        row_mapper=row_to_deal,
     )
 
 
@@ -216,11 +216,11 @@ def get_deal(deal_id: PathId, agent: ActiveAgent, cursor: Cursor) -> DealRespons
                 status_code=403,
                 detail="You do not have permission to view this Deal.",
             )
-        return _row_to_deal(row)
+        return row_to_deal(row)
 
     return fetch_one_or_404(
         cursor,
-        f"{_DEAL_SELECT} {_DEAL_FROM} WHERE d.deal_id = ?",
+        f"{DEAL_SELECT} {DEAL_FROM} WHERE d.deal_id = ?",
         (deal_id,),
         not_found_detail="Deal not found.",
         row_mapper=map_and_authorize,
@@ -271,8 +271,8 @@ def create_deal(agent: ActiveAgent, body: DealCreatePayload, cursor: Cursor) -> 
     deal_id = fetch_scalar_int(cursor)
     return fetch_one_or_404(
         cursor,
-        f"{_DEAL_SELECT} {_DEAL_FROM} WHERE d.deal_id = ?",
+        f"{DEAL_SELECT} {DEAL_FROM} WHERE d.deal_id = ?",
         (deal_id,),
         not_found_detail="Deal not found.",
-        row_mapper=_row_to_deal,
+        row_mapper=row_to_deal,
     )
