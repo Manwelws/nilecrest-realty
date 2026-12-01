@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { roleLabels, type AgentProfile } from "./api/auth";
 import ClientsWorkspace from "./ClientsWorkspace";
+import DealsWorkspace from "./DealsWorkspace";
 import HealthCheck from "./HealthCheck";
 import { Brand } from "./LoginPage";
 import PropertiesWorkspace from "./PropertiesWorkspace";
@@ -124,6 +125,13 @@ export default function WorkspaceShell({
             </section>
           ) : page.path === "/properties" ? (
             <PropertiesWorkspace
+              token={token}
+              agent={agent}
+              onError={onError}
+              onSuccess={onSuccess}
+            />
+          ) : page.path === "/deals" ? (
+            <DealsWorkspace
               token={token}
               agent={agent}
               onError={onError}

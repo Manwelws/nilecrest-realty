@@ -21,6 +21,7 @@ from backend.app.db import format_decimal, get_connection
 from backend.app.errors import register_exception_handlers
 from backend.app.organization import router as organization_router
 from backend.app.routers.clients import router as clients_router
+from backend.app.routers.deals import router as deals_router
 from backend.app.routers.locations import router as locations_router
 from backend.app.routers.projects import router as projects_router
 from backend.app.routers.properties import router as properties_router
@@ -76,6 +77,7 @@ def create_app(
     app.include_router(locations_router)
     app.include_router(clients_router)
     app.include_router(properties_router)
+    app.include_router(deals_router)
 
     for router in routers:
         app.include_router(router)

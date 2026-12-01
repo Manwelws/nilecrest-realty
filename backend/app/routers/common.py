@@ -83,6 +83,15 @@ def fetch_scalar_int(cursor: Any) -> int:
     return int(row[0])
 
 
+def format_property_title(row: dict[str, Any]) -> str:
+    """Format a concise human-readable Property title from joined property/location/project columns."""
+    prop_type = str(row["property_type"]).replace("_", " ").title()
+    category = str(row["property_category"]).capitalize()
+    location = f"{row['property_area']}, {row['property_city']}"
+    prefix = f"{row['project_name']} · " if row.get("project_name") else ""
+    return f"{prefix}{prop_type} ({category}) · {location}"
+
+
 def fetch_one_or_404(
     cursor: Any,
     sql: str,
