@@ -178,11 +178,11 @@ export default function PropertiesWorkspace({ token, agent, onError, onSuccess }
                   <th scope="row" className="px-4 py-3 font-normal">
                     <button
                       type="button"
+                      aria-label={`${propertyTypes[record.type]} · ${propertyCategories[record.category]}, Property #${record.property_id}`}
                       className="text-left font-semibold text-teal-800 underline-offset-2 hover:underline"
                       onClick={() => setDetailId(record.property_id)}
                     >
                       {propertyTypes[record.type]} · {propertyCategories[record.category]}
-                      <span className="sr-only">, Property #{record.property_id}</span>
                     </button>
                     <p className="text-slate-600">{record.project_name ?? record.owner_name}</p>
                   </th>
