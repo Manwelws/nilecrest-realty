@@ -21,6 +21,7 @@ from backend.app.routers.common import (
     SearchQuery,
     fetch_one_or_404,
     fetch_scalar_int,
+    format_property_title,
     like_pattern,
     paginate_query,
     strip_non_blank,
@@ -203,14 +204,6 @@ def _quantize_money(value: Any) -> Decimal:
     return Decimal(str(value)).quantize(DECIMAL_QUANTIZER)
 
 
-def _format_property_title(row: dict[str, Any]) -> str:
-    prop_type = str(row["property_type"]).replace("_", " ").title()
-    category = str(row["property_category"]).capitalize()
-    location = f"{row['property_area']}, {row['property_city']}"
-    prefix = f"{row['project_name']} · " if row.get("project_name") else ""
-    return f"{prefix}{prop_type} ({category}) · {location}"
-
-
 @router.get("/{client_id}")
 def get_client_detail(
     client_id: PathId,
@@ -242,7 +235,7 @@ def get_client_detail(
             deal_id=row["deal_id"],
             deal_date=row["deal_date"],
             property_id=row["property_id"],
-            property_title=_format_property_title(row),
+            property_title=format_property_title(row),
             agent_id=row["agent_id"],
             agent_name=row["agent_name"],
             final_price=_quantize_money(row["final_price"]),
