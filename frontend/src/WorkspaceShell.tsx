@@ -4,6 +4,7 @@ import ClientsWorkspace from "./ClientsWorkspace";
 import DealsWorkspace from "./DealsWorkspace";
 import HealthCheck from "./HealthCheck";
 import { Brand } from "./LoginPage";
+import OrganizationWorkspace from "./OrganizationWorkspace";
 import PropertiesWorkspace from "./PropertiesWorkspace";
 import { AppLink, canAccessWorkspace, dashboardPath, workspaces, type Navigate } from "./navigation";
 import SellersWorkspace from "./SellersWorkspace";
@@ -148,6 +149,13 @@ export default function WorkspaceShell({
             <SellersWorkspace
               token={token}
               role={agent.role}
+              onError={onError}
+              onSuccess={onSuccess}
+            />
+          ) : page.path === "/organization" ? (
+            <OrganizationWorkspace
+              token={token}
+              agent={agent}
               onError={onError}
               onSuccess={onSuccess}
             />

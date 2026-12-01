@@ -24,7 +24,6 @@ export const workspaces: readonly Workspace[] = [
     path: "/organization",
     label: "Organization",
     title: "Organization & Offboarding",
-    empty: "Branch, Team and Agent management will appear here.",
     roles: ["admin", "branch_manager"],
   },
 ];
