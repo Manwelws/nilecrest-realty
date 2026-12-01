@@ -21,6 +21,7 @@ from backend.app.db import format_decimal, get_connection
 from backend.app.errors import register_exception_handlers
 from backend.app.organization import router as organization_router
 from backend.app.routers.clients import router as clients_router
+from backend.app.routers.dashboard import router as dashboard_router
 from backend.app.routers.deals import router as deals_router
 from backend.app.routers.locations import router as locations_router
 from backend.app.routers.projects import router as projects_router
@@ -71,6 +72,7 @@ def create_app(
     app.state.conn_factory = conn_factory
     register_exception_handlers(app)
     app.include_router(auth_router)
+    app.include_router(dashboard_router)
     app.include_router(organization_router)
     app.include_router(sellers_router)
     app.include_router(projects_router)

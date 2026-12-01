@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { roleLabels, type AgentProfile } from "./api/auth";
 import ClientsWorkspace from "./ClientsWorkspace";
+import DashboardWorkspace from "./DashboardWorkspace";
 import DealsWorkspace from "./DealsWorkspace";
-import HealthCheck from "./HealthCheck";
 import { Brand } from "./LoginPage";
 import PropertiesWorkspace from "./PropertiesWorkspace";
 import { AppLink, canAccessWorkspace, dashboardPath, workspaces, type Navigate } from "./navigation";
@@ -151,11 +151,15 @@ export default function WorkspaceShell({
               onError={onError}
               onSuccess={onSuccess}
             />
+          ) : page.path === dashboardPath ? (
+            <DashboardWorkspace
+              token={token}
+              agent={agent}
+              onError={onError}
+            />
           ) : page.empty ? (
             <p className="rounded-lg border border-slate-200 bg-white p-5 text-sm text-slate-600 sm:p-6">{page.empty}</p>
-          ) : (
-            <HealthCheck />
-          )}
+          ) : null}
         </main>
       </div>
 
