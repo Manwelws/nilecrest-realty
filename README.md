@@ -15,6 +15,27 @@ A full-stack Egyptian real estate brokerage management platform built around a l
 
 ---
 
+## Screenshots
+
+### Sign-In & Role-Scoped Dashboard
+![Sign-in screen with Demo Credentials](docs/screenshots/login.png)
+
+![Brokerage Dashboard](docs/screenshots/dashboard.png)
+
+### Properties Inventory & Finalized Deals
+![Properties Inventory](docs/screenshots/properties.png)
+
+![Finalized Deals Ledger](docs/screenshots/deals.png)
+
+### Clients Directory, Catalog & Organization
+![Clients Directory](docs/screenshots/clients.png)
+
+![Sellers, Projects & Locations](docs/screenshots/sellers.png)
+
+![Organization & Offboarding](docs/screenshots/organization.png)
+
+---
+
 ## Architecture
 
 1. **Database Layer (Microsoft SQL Server `2019+` / `2022+` T-SQL):**
