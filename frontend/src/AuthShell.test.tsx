@@ -50,7 +50,12 @@ it("fills demo credentials, signs in, and allows an admin to open Organization",
       return json({ access_token: "demo-token", token_type: "bearer", agent: admin });
     }
     if (url === "/api/auth/me") return json(admin);
-    if (String(url).startsWith("/api/dashboard/summary")) return json(emptyDashboard);
+    if (url === "/api/auth/me") return json(admin);
+    const path = new URL(String(url), "http://localhost").pathname;
+    if (path === "/api/dashboard/summary") return json(emptyDashboard);
+    if (path === "/api/branches" || path === "/api/teams" || path === "/api/agents") {
+      return json([]);
+    }
     return json({ status: "ok", database: "connected" });
   });
   window.history.replaceState(null, "", "/deals");
