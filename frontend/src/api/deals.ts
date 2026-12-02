@@ -1,8 +1,7 @@
 import type { AgentProfile } from "./auth";
-import { requestJson } from "./client";
+import { buildQuery, fetchAll, requestJson, type PaginatedResponse } from "./client";
 import { fetchClients, type ClientRecord } from "./clients";
 import { fetchProperties, type PropertyRecord } from "./properties";
-import type { PaginatedResponse } from "./sellers";
 
 export interface DealRecord {
   deal_id: number;
@@ -54,13 +53,8 @@ function dealRequest<T>(path: string, token: string, signal?: AbortSignal) {
 }
 
 export function fetchDeals(token: string, params: DealFilters = {}, signal?: AbortSignal) {
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== "") search.set(key, String(value));
-  }
-  const query = search.toString();
   return dealRequest<PaginatedResponse<DealRecord>>(
-    query ? `/api/deals?${query}` : "/api/deals",
+    `/api/deals${buildQuery(params)}`,
     token,
     signal,
   );
@@ -75,17 +69,6 @@ export function createDeal(token: string, payload: DealCreatePayload) {
     },
     body: JSON.stringify(payload),
   });
-}
-
-async function fetchAll<T>(fetchPage: (offset: number) => Promise<PaginatedResponse<T>>) {
-  const items: T[] = [];
-  let offset = 0;
-  while (true) {
-    const page = await fetchPage(offset);
-    items.push(...page.items);
-    offset += page.items.length;
-    if (offset >= page.total || page.items.length === 0) return items;
-  }
 }
 
 export async function fetchDealLookups(token: string, signal: AbortSignal) {

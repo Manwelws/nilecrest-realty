@@ -1,6 +1,5 @@
 import type { AgentProfile } from "./auth";
-import { requestJson } from "./client";
-import type { PaginatedResponse } from "./sellers";
+import { buildQuery, requestJson, type PaginatedResponse } from "./client";
 
 export type ClientType = "end_user" | "investor" | "corporate";
 
@@ -47,17 +46,6 @@ export interface ClientPayload {
   email?: string | null;
   type: ClientType;
   agent_id?: number;
-}
-
-function buildQuery(params: Record<string, string | number | boolean | undefined>): string {
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== "") {
-      search.set(key, String(value));
-    }
-  }
-  const encoded = search.toString();
-  return encoded ? `?${encoded}` : "";
 }
 
 export function fetchClients(

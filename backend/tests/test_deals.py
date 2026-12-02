@@ -36,13 +36,6 @@ class DealCursor(TsqlCompatCursor):
             for value in params
         )
         try:
-            if sql.rstrip().endswith("SELECT CAST(SCOPE_IDENTITY() AS INT)"):
-                if sql.strip() != "SELECT CAST(SCOPE_IDENTITY() AS INT)":
-                    sql = sql.split("SET NOCOUNT ON;")[1].split(";")[0]
-                    super().execute(sql, params)
-                    params = ()
-                sql = "SELECT CAST(SCOPE_IDENTITY() AS INT)"
-
             return super().execute(sql, params)
         except sqlite3.IntegrityError as exc:
             msg = str(exc)

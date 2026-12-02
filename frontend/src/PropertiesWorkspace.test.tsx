@@ -194,3 +194,35 @@ it("reserves a non-sold Property, offers scoped Agent reassignment, and keeps a 
   expect(await details.findByText(/Create a new Property listing for a resale/)).toBeInTheDocument();
   expect(details.getByText("Salma Abdo")).toBeInTheDocument();
 });
+
+it("clears projectId when switching category from primary back to resale", async () => {
+  const writes = vi.fn((_path: string, _init: RequestInit) => json({ ...property, category: "resale", project_id: null }, 201));
+  mockApi(writes);
+  render(<App />);
+  await screen.findByRole("table");
+
+  fireEvent.click(screen.getByRole("button", { name: "Add Property" }));
+  const form = within(await screen.findByRole("dialog", { name: "Add Property" }));
+
+  fireEvent.change(form.getByLabelText("Category"), { target: { value: "primary" } });
+  fireEvent.change(form.getByLabelText("Project *"), { target: { value: "1" } });
+  expect(form.getByLabelText("Project *")).toHaveValue("1");
+
+  fireEvent.change(form.getByLabelText("Category"), { target: { value: "resale" } });
+  const projectSelect = form.getByLabelText("Project") as HTMLSelectElement;
+  expect(projectSelect).toHaveValue("");
+
+  fireEvent.change(form.getByLabelText("Type"), { target: { value: "villa" } });
+  fireEvent.change(form.getByLabelText("Seller"), { target: { value: "11" } });
+  fireEvent.change(form.getByLabelText("Location"), { target: { value: "1" } });
+  fireEvent.change(form.getByLabelText("Price (EGP)"), { target: { value: "7500000.00" } });
+  fireEvent.change(form.getByLabelText("Area (m²)"), { target: { value: "300.50" } });
+  fireEvent.click(form.getByRole("button", { name: "Create Property" }));
+
+  await screen.findByText("Property created.");
+  expect(JSON.parse(String(writes.mock.calls[0][1].body))).toMatchObject({
+    category: "resale",
+    project_id: null,
+    owner_id: 11,
+  });
+});

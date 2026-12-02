@@ -455,6 +455,7 @@ export function OffboardAgentModal({
       open={Boolean(agent)}
       title={agent ? `Offboard ${agent.full_name}` : "Offboard Agent"}
       error={error ?? previewError}
+      closeDisabled={submitting}
       onDismissError={() => {
         setPreviewError(undefined);
         onDismissError();
@@ -503,7 +504,7 @@ export function OffboardAgentModal({
             <select
               id={selectId}
               required
-              disabled={previewLoading || Boolean(previewError)}
+              disabled={submitting || previewLoading || Boolean(previewError)}
               value={targetAgentId}
               onChange={(event) => setTargetAgentId(event.target.value)}
               className="form-input"

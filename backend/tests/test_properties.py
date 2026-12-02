@@ -25,12 +25,6 @@ class PropertyCursor(TsqlCompatCursor):
     def execute(self, sql: str, params=()):
         sql = sql.replace(" WITH (UPDLOCK, HOLDLOCK)", "")
         params = tuple(str(value) if isinstance(value, (Decimal, date)) else value for value in params)
-        if sql.rstrip().endswith("SELECT CAST(SCOPE_IDENTITY() AS INT)"):
-            if sql.strip() != "SELECT CAST(SCOPE_IDENTITY() AS INT)":
-                sql = sql.split("SET NOCOUNT ON;")[1].split(";")[0]
-                super().execute(sql, params)
-                params = ()
-            sql = "SELECT CAST(SCOPE_IDENTITY() AS INT)"
         return super().execute(sql, params)
 
 

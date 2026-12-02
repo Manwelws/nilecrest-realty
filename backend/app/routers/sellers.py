@@ -136,12 +136,13 @@ def create_seller(
     contact_json = _serialize_contact_details(body.contact_details)
     cursor.execute(
         """
+        SET NOCOUNT ON;
         INSERT INTO dbo.owner_developer (name, owner_type, contact_details)
-        VALUES (?, ?, ?)
+        VALUES (?, ?, ?);
+        SELECT CAST(SCOPE_IDENTITY() AS INT)
         """,
         (body.name, body.owner_type, contact_json),
     )
-    cursor.execute("SELECT CAST(SCOPE_IDENTITY() AS INT)")
     owner_id = fetch_scalar_int(cursor)
     return _fetch_seller_by_id(cursor, owner_id)
 

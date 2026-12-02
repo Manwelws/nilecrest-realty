@@ -1,5 +1,5 @@
 import type { AgentProfile, AgentRole } from "./auth";
-import { requestJson } from "./client";
+import { buildQuery, requestJson } from "./client";
 
 export interface BranchRecord {
   branch_id: number;
@@ -60,17 +60,6 @@ export interface OffboardResponse {
   offboarded_agent: AgentProfile;
   reassigned_clients: number;
   reassigned_non_sold_properties: number;
-}
-
-function buildQuery(params: Record<string, string | number | boolean | undefined>): string {
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== "") {
-      search.set(key, String(value));
-    }
-  }
-  const encoded = search.toString();
-  return encoded ? `?${encoded}` : "";
 }
 
 function authJsonHeaders(token: string, includeContentType = false): HeadersInit {

@@ -80,6 +80,23 @@ def test_parse_547_check_constraint_maps_to_422():
     assert payload["constraint"] == "chk_deal_final_price"
 
 
+def test_parse_547_chk_property_positive_metrics_message():
+    exc = _make_pyodbc_error(
+        "23000",
+        "[Microsoft][ODBC Driver 18 for SQL Server][SQL Server]"
+        'The INSERT statement conflicted with the CHECK constraint "chk_property_positive_metrics". '
+        "(547) (SQLExecDirectW)",
+    )
+    status_code, payload = parse_sql_error(exc)
+    assert status_code == 422
+    assert payload == {
+        "detail": "Property price and area_sqm must be greater than zero.",
+        "error_code": "CHECK_VIOLATION",
+        "sql_error": 547,
+        "constraint": "chk_property_positive_metrics",
+    }
+
+
 def test_parse_547_reference_constraint_maps_to_409():
     exc = _make_pyodbc_error(
         "23000",

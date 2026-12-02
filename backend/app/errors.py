@@ -37,7 +37,7 @@ CHECK_CONSTRAINT_MESSAGES: dict[str, str] = {
     "chk_property_category": "Property category must be primary or resale.",
     "chk_property_finishing": "Invalid Property finishing level.",
     "chk_property_status": "Property status must be available, reserved, sold, or off_market.",
-    "chk_property_positive_metrics": "Property price, area_sqm, bedrooms, and bathrooms must be valid positive/non-negative values.",
+    "chk_property_positive_metrics": "Property price and area_sqm must be greater than zero.",
     "chk_primary_requires_project_and_delivery": "Primary Properties require both project_id and delivery_date.",
     "chk_deal_final_price": "Deal final_price must be greater than zero.",
 }

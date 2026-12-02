@@ -12,6 +12,7 @@ from backend.app.auth import ActiveAgent
 from backend.app.db import Cursor, row_to_dict
 from backend.app.routers.common import (
     CatalogEditor,
+    DbId,
     LimitParam,
     OffsetParam,
     OptionalIntIdFilter,
@@ -35,7 +36,7 @@ _PROJECT_FROM = """
 
 
 class ProjectPayload(BaseModel):
-    owner_id: int = Field(ge=1, le=2_147_483_647)
+    owner_id: DbId
     name: str = Field(min_length=1, max_length=180)
 
     @field_validator("name")
@@ -112,10 +113,13 @@ def create_project(
 ) -> ProjectResponse:
     _ensure_developer_if_owner_exists(cursor, body.owner_id)
     cursor.execute(
-        "INSERT INTO dbo.project (owner_id, name) VALUES (?, ?)",
+        """
+        SET NOCOUNT ON;
+        INSERT INTO dbo.project (owner_id, name) VALUES (?, ?);
+        SELECT CAST(SCOPE_IDENTITY() AS INT)
+        """,
         (body.owner_id, body.name),
     )
-    cursor.execute("SELECT CAST(SCOPE_IDENTITY() AS INT)")
     project_id = fetch_scalar_int(cursor)
     return _fetch_project_by_id(cursor, project_id)
 

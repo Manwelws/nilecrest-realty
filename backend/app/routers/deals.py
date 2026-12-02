@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Any
+from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_serializer
@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_serializer
 from backend.app.auth import ActiveAgent, AgentProfile
 from backend.app.db import Cursor, format_decimal, row_to_dict
 from backend.app.routers.common import (
+    DbId,
     LimitParam,
     OffsetParam,
     OptionalIntIdFilter,
@@ -22,8 +23,6 @@ from backend.app.routers.common import (
     format_property_title,
     paginate_query,
 )
-
-DbId = Annotated[int, Field(ge=1, le=2_147_483_647)]
 
 router = APIRouter(prefix="/api/deals", tags=["Deals"])
 

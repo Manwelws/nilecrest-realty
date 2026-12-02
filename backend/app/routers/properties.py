@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, field_serializer
 from backend.app.auth import ActiveAgent, AgentProfile
 from backend.app.db import Cursor, format_decimal, row_to_dict
 from backend.app.routers.common import (
+    DbId,
     LimitParam,
     OffsetParam,
     OptionalIntIdFilter,
@@ -35,7 +36,6 @@ SortColumn = Literal["price", "area_sqm", "created_at", "last_updated", "deliver
 SortDirection = Literal["asc", "desc"]
 PriceFilter = Annotated[Decimal | None, Query(ge=0, max_digits=14, decimal_places=2)]
 AreaFilter = Annotated[Decimal | None, Query(ge=0, max_digits=10, decimal_places=2)]
-DbId = Annotated[int, Field(ge=1, le=2_147_483_647)]
 
 router = APIRouter(prefix="/api/properties", tags=["Properties"])
 

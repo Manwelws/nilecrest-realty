@@ -1,6 +1,7 @@
 import { useCallback, useId, useState } from "react";
 import type { AgentProfile, AgentRole } from "./api/auth";
 import { fetchDashboardSummary, type DashboardSummary } from "./api/dashboard";
+import DealsTable from "./deals/DealsTable";
 import { formatPropertyPrice } from "./properties/propertyFields";
 import { useCatalogQuery } from "./sellers/catalogShared";
 
@@ -166,7 +167,7 @@ export default function DashboardWorkspace({ token, agent, onError }: DashboardW
             <KpiCard
               label="Reserved Properties"
               value={summary.inventory_by_status.reserved}
-              hint="Active buyer holds"
+              hint="Active Client holds"
             />
             <KpiCard
               label="Sold Properties"
@@ -215,7 +216,7 @@ export default function DashboardWorkspace({ token, agent, onError }: DashboardW
             >
               <h2 className="text-base font-semibold text-slate-900">Inventory by Category</h2>
               <p className="mt-1 text-xs text-slate-600">
-                Current brokerage split between Primary launches and Resale units.
+                Current brokerage split between Primary and Resale Properties.
               </p>
               <dl className="mt-4 grid gap-4 sm:grid-cols-2">
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
@@ -346,51 +347,7 @@ export default function DashboardWorkspace({ token, agent, onError }: DashboardW
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[56rem] text-left text-sm">
-                  <caption className="sr-only">Recent finalized deals</caption>
-                  <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600">
-                    <tr>
-                      <th scope="col" className="px-5 py-3">Deal date</th>
-                      <th scope="col" className="px-4 py-3">Property</th>
-                      <th scope="col" className="px-4 py-3">Client</th>
-                      <th scope="col" className="px-4 py-3">Closing agent</th>
-                      <th scope="col" className="px-4 py-3">Final price</th>
-                      <th scope="col" className="px-4 py-3">Agency (4.5%)</th>
-                      <th scope="col" className="px-5 py-3">Broker (0.5%)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200 bg-white">
-                    {summary.recent_deals.map((deal) => (
-                      <tr key={deal.deal_id} className="hover:bg-slate-50/70">
-                        <td className="whitespace-nowrap px-5 py-3 tabular-nums">
-                          <p className="font-medium text-slate-900">{deal.deal_date}</p>
-                          <p className="text-xs text-slate-600">Deal #{deal.deal_id}</p>
-                        </td>
-                        <td className="px-4 py-3">
-                          <p className="font-medium text-slate-900">{deal.property_title}</p>
-                          <p className="text-xs text-slate-600">Listing Agent: {deal.property_agent_name}</p>
-                        </td>
-                        <td className="px-4 py-3">
-                          <p className="font-medium text-slate-900">{deal.client_name}</p>
-                          <p className="text-xs text-slate-600">Client Agent: {deal.client_agent_name}</p>
-                        </td>
-                        <td className="px-4 py-3">
-                          <p className="font-medium text-slate-900">{deal.agent_name}</p>
-                          {deal.team_name && <p className="text-xs text-slate-600">{deal.team_name}</p>}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 font-semibold tabular-nums text-slate-900">
-                          {formatPropertyPrice(deal.final_price)}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 tabular-nums text-slate-800">
-                          {formatPropertyPrice(deal.agency_commission)}
-                        </td>
-                        <td className="whitespace-nowrap px-5 py-3 tabular-nums text-slate-800">
-                          {formatPropertyPrice(deal.broker_commission)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <DealsTable deals={summary.recent_deals} caption="Recent finalized deals" />
               </div>
             )}
           </section>

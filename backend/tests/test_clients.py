@@ -19,6 +19,10 @@ _TSQL_PAGINATION_RE = re.compile(
     r"OFFSET\s+CAST\(\?\s+AS\s+INT\)\s+ROWS\s+FETCH\s+NEXT\s+CAST\(\?\s+AS\s+INT\)\s+ROWS\s+ONLY",
     re.IGNORECASE,
 )
+_IDENTITY_BATCH_RE = re.compile(
+    r"^\s*SET\s+NOCOUNT\s+ON\s*;\s*(.*?)\s*;\s*SELECT\s+CAST\(SCOPE_IDENTITY\(\)\s+AS\s+INT\)\s*;?\s*$",
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 class TsqlCompatCursor:
@@ -31,12 +35,7 @@ class TsqlCompatCursor:
     def description(self):
         return self._inner.description
 
-    def execute(self, sql: str, params=()):
-        stripped = sql.strip()
-        if stripped.upper() == "SELECT CAST(SCOPE_IDENTITY() AS INT)":
-            self._inner.execute("SELECT last_insert_rowid()")
-            return self
-
+    def _execute_statement(self, sql: str, params=()):
         params_list = list(params)
         if _TSQL_PAGINATION_RE.search(sql):
             sql = _TSQL_PAGINATION_RE.sub("LIMIT ? OFFSET ?", sql)
@@ -70,6 +69,14 @@ class TsqlCompatCursor:
                 ) from exc
             raise
         return self
+
+    def execute(self, sql: str, params=()):
+        identity_match = _IDENTITY_BATCH_RE.match(sql)
+        if identity_match:
+            self._execute_statement(identity_match.group(1), params)
+            self._inner.execute("SELECT last_insert_rowid()")
+            return self
+        return self._execute_statement(sql, params)
 
     def fetchone(self):
         return self._inner.fetchone()
