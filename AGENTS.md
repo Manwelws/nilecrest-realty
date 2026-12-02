@@ -1,4 +1,4 @@
-# DBProject
+# nilecrest-realty
 
 Real Estate Brokerage Management System (Microsoft SQL Server 2019+/2022+ T-SQL, FastAPI + pure parameterized raw SQL via pyodbc, React/Vite/Tailwind SPA).
 
@@ -6,7 +6,7 @@ Real Estate Brokerage Management System (Microsoft SQL Server 2019+/2022+ T-SQL,
 
 ### Issue tracker
 
-GitHub Issues in `Manwelws/DBProject` via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+GitHub Issues in `Manwelws/nilecrest-realty` via the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "skills": {
+    "connect-from-python": {
+      "source": "microsoft/microsoft-sql",
+      "commit": "3224561abf68c98c1ab47e27d2a06e30acdd330a",
+      "sourceType": "github",
+      "skillPath": "plugins/microsoft-sql/skills/connect-from-python/SKILL.md",
+      "computedHash": "480156d589ebc20bd5e6a79228e855366dccef36927fdbcc83abbefa66c5d4b8"
+    }
+  }
+}

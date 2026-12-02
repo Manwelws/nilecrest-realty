@@ -349,7 +349,7 @@ A realistic Egyptian real estate brokerage dataset (**NileCrest Realty**) satisf
 
 ### 5.3 Cross-Platform `db_init.py`, `run.py`, and `.env.example`
 
-- **Prerequisites:** Python `3.11+`, Microsoft **ODBC Driver 18 for SQL Server** (`msodbcsql18` + `unixodbc` on Linux, or Windows ODBC Driver 18 installer), and **Node.js `18+`** (`cd frontend && npm ci && npm run build`) to compile the static SPA into `frontend/dist/`.
+- **Prerequisites.** Python `3.11+`, Microsoft **ODBC Driver 18 for SQL Server** (`msodbcsql18` + `unixodbc` on Linux, or Windows ODBC Driver 18 installer), and **Node.js `18+`** with **pnpm**. Build the static SPA into `frontend/dist/` with `cd frontend && pnpm install --frozen-lockfile && pnpm run build`.
 - **`db_init.py`:**
   - Pure Python script (no external `sqlcmd` CLI subprocess dependency, ensuring identical behavior on Windows and Linux).
   - Connects using `pyodbc` from `.env` (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_DRIVER`, `DB_ENCRYPT`, `DB_TRUST_SERVER_CERTIFICATE`) using `SERVER={DB_HOST},{DB_PORT}` (comma-separated port per ODBC convention), validating `DB_NAME` as a safe identifier (`^[A-Za-z_][A-Za-z0-9_]*$`).
@@ -357,11 +357,11 @@ A realistic Egyptian real estate brokerage dataset (**NileCrest Realty**) satisf
     - With `--reset`: if `DB_ID(?) IS NOT NULL`, executes `ALTER DATABASE [<DB_NAME>] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [<DB_NAME>];` then executes `CREATE DATABASE [<DB_NAME>] COLLATE Latin1_General_100_CI_AS_SC_UTF8;`.
     - Without `--reset`: if `DB_ID(?) IS NULL`, executes `CREATE DATABASE [<DB_NAME>] COLLATE Latin1_General_100_CI_AS_SC_UTF8;`.
   - Reconnects to `DB_NAME` with `autocommit=False`, executes `SET XACT_ABORT ON; SET ANSI_NULLS ON; SET QUOTED_IDENTIFIER ON;` followed by `conn.commit()`.
-  - Checks `SELECT OBJECT_ID('dbo.branch', 'U')`: if non-null (and `--reset` was not passed), prints an informational message (`"Database already initialized; pass --reset to recreate"`) and exits `0` cleanly without re-running `schema.sql` or `seed.sql`.
-  - Otherwise, splits `sql/schema.sql` and `sql/seed.sql` on standalone `GO` batch separator lines (`^\s*GO\s*(?:--.*)?$`, case-insensitive), skips empty/comment-only batches, executes each batch (so each `CREATE TRIGGER` starts its own batch cleanly), commits each file via `conn.commit()`, and reports table row counts upon completion.
+  - Checks `OBJECT_ID('dbo.branch', 'U')` for the schema and the `NileCrestBootstrapComplete` database extended property for completed seeding. For databases initialized before this property was added, records completion if any of the nine tables already contains rows. An empty legacy schema can resume from the seed step. An initialized database prints a message and exits `0`.
+  - Splits `sql/schema.sql` and `sql/seed.sql` on standalone `GO` batch separator lines (`^\s*GO\s*(?:--.*)?$`, case-insensitive) and skips empty/comment-only batches. Applies any needed schema batches, the seed batches, and the completion property in one transaction. On failure, rolls back the transaction so a subsequent run can retry. Reports table row counts on success.
 - **`run.py`:**
   - Single-command demo launcher (`python run.py`) for Windows and Linux.
-  - Loads `.env`, verifies `frontend/dist/index.html` exists (exiting with `cd frontend && npm ci && npm run build` instructions if missing), optionally runs idempotent `db_init.py` when passed `--init-db`, checks SQL Server connectivity via `pyodbc`, and starts `uvicorn backend.app.main:app --host <APP_HOST> --port <APP_PORT>`.
+  - Loads `.env`, verifies `frontend/dist/index.html` exists (exiting with build instructions if missing), optionally runs idempotent `db_init.py` when passed `--init-db`, checks SQL Server connectivity via `pyodbc`, and starts `uvicorn backend.app.main:app --host <APP_HOST> --port <APP_PORT>`.
 - **`.env.example`:**
   ```dotenv
   DB_HOST=127.0.0.1
