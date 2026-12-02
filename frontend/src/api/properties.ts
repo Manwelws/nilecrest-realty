@@ -1,6 +1,6 @@
 import type { AgentProfile } from "./auth";
-import { requestJson } from "./client";
-import { fetchLocations, fetchProjects, fetchSellers, type PaginatedResponse, type SellerType } from "./sellers";
+import { buildQuery, fetchAll, requestJson, type PaginatedResponse } from "./client";
+import { fetchLocations, fetchProjects, fetchSellers, type SellerType } from "./sellers";
 
 export const propertyTypes = {
   apartment: "Apartment",
@@ -102,11 +102,7 @@ function propertyRequest<T>(path: string, token: string, signal?: AbortSignal) {
 }
 
 export function fetchProperties(token: string, params: Params, signal?: AbortSignal) {
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== "") search.set(key, String(value));
-  }
-  return propertyRequest<PaginatedResponse<PropertyRecord>>(`/api/properties?${search}`, token, signal);
+  return propertyRequest<PaginatedResponse<PropertyRecord>>(`/api/properties${buildQuery(params)}`, token, signal);
 }
 
 export function fetchProperty(token: string, id: number, signal?: AbortSignal) {
@@ -136,17 +132,6 @@ export function changePropertyStatus(token: string, id: number, status: Editable
 
 export function reassignProperty(token: string, id: number, agentId: number) {
   return writeProperty(token, `/api/properties/${id}/reassign`, "PATCH", { agent_id: agentId });
-}
-
-async function fetchAll<T>(fetchPage: (offset: number) => Promise<PaginatedResponse<T>>) {
-  const items: T[] = [];
-  let offset = 0;
-  while (true) {
-    const page = await fetchPage(offset);
-    items.push(...page.items);
-    offset += page.items.length;
-    if (offset >= page.total || page.items.length === 0) return items;
-  }
 }
 
 export async function fetchPropertyLookups(token: string, signal: AbortSignal) {

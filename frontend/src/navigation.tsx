@@ -10,7 +10,6 @@ interface Workspace {
   path: string;
   label: string;
   title: string;
-  empty?: string;
   roles?: readonly AgentRole[];
 }
 
@@ -18,7 +17,7 @@ export const workspaces: readonly Workspace[] = [
   { path: dashboardPath, label: "Dashboard", title: "Dashboard" },
   { path: "/properties", label: "Properties", title: "Properties" },
   { path: "/deals", label: "Deals", title: "Deals" },
-  { path: "/clients", label: "Clients", title: "Clients", empty: "The client directory will appear here." },
+  { path: "/clients", label: "Clients", title: "Clients" },
   { path: "/sellers", label: "Sellers, Projects & Locations", title: "Sellers, Projects & Locations" },
   {
     path: "/organization",

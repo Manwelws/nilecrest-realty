@@ -5,6 +5,7 @@ interface ModalDialogProps {
   open: boolean;
   title: string;
   error?: string;
+  closeDisabled?: boolean;
   onDismissError?: () => void;
   onClose: () => void;
   children: ReactNode;
@@ -23,6 +24,7 @@ export default function ModalDialog({
   open,
   title,
   error,
+  closeDisabled = false,
   onDismissError,
   onClose,
   children,
@@ -53,7 +55,7 @@ export default function ModalDialog({
   function handleKeyDown(event: KeyboardEvent<HTMLDialogElement>) {
     if (event.key === "Escape") {
       event.preventDefault();
-      onClose();
+      if (!closeDisabled) onClose();
       return;
     }
     if (event.key !== "Tab" || !dialogRef.current) return;
@@ -82,7 +84,7 @@ export default function ModalDialog({
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
-        onClose();
+        if (!closeDisabled) onClose();
       }}
       onKeyDown={handleKeyDown}
       className="m-auto w-[min(92vw,32rem)] rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/50"
@@ -94,8 +96,9 @@ export default function ModalDialog({
         <button
           type="button"
           aria-label="Close dialog"
+          disabled={closeDisabled}
           onClick={onClose}
-          className="rounded-md px-2 py-1 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+          className="rounded-md px-2 py-1 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
         >
           Close
         </button>

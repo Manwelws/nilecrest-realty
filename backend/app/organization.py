@@ -17,6 +17,7 @@ from backend.app.auth import (
 )
 from backend.app.db import Cursor, row_to_dict, rows_to_dicts
 from backend.app.routers.common import (
+    DbId,
     PathId,
     fetch_one_or_404,
     fetch_scalar_int,
@@ -26,7 +27,6 @@ from backend.app.routers.common import (
 
 router = APIRouter(prefix="/api", tags=["Organization"])
 OrganizationIdFilter = Annotated[int | None, Query(ge=1, le=2_147_483_647)]
-DbId = Annotated[int, Field(ge=1, le=2_147_483_647)]
 ORG_MANAGER_ROLES: frozenset[AgentRole] = frozenset({"branch_manager", "admin"})
 PRIVILEGED_AGENT_ROLES: frozenset[AgentRole] = frozenset({"branch_manager", "admin"})
 
@@ -105,10 +105,13 @@ def list_branches(_agent: ActiveAgent, cursor: Cursor) -> list[BranchLookup]:
 @router.post("/branches", status_code=201)
 def create_branch(_manager: OrgManager, body: BranchPayload, cursor: Cursor) -> BranchLookup:
     cursor.execute(
-        "INSERT INTO dbo.branch (name, city) VALUES (?, ?)",
+        """
+        SET NOCOUNT ON;
+        INSERT INTO dbo.branch (name, city) VALUES (?, ?);
+        SELECT CAST(SCOPE_IDENTITY() AS INT)
+        """,
         (body.name, body.city),
     )
-    cursor.execute("SELECT CAST(SCOPE_IDENTITY() AS INT)")
     branch_id = fetch_scalar_int(cursor)
     return _fetch_branch_by_id(cursor, branch_id)
 
@@ -194,10 +197,13 @@ def list_teams(
 @router.post("/teams", status_code=201)
 def create_team(_manager: OrgManager, body: TeamPayload, cursor: Cursor) -> TeamLookup:
     cursor.execute(
-        "INSERT INTO dbo.team (branch_id, name) VALUES (?, ?)",
+        """
+        SET NOCOUNT ON;
+        INSERT INTO dbo.team (branch_id, name) VALUES (?, ?);
+        SELECT CAST(SCOPE_IDENTITY() AS INT)
+        """,
         (body.branch_id, body.name),
     )
-    cursor.execute("SELECT CAST(SCOPE_IDENTITY() AS INT)")
     team_id = fetch_scalar_int(cursor)
     return _fetch_team_by_id(cursor, team_id)
 
@@ -302,12 +308,13 @@ def create_agent(
     password_hash = _hash_password(body.password)
     cursor.execute(
         """
+        SET NOCOUNT ON;
         INSERT INTO dbo.agent (team_id, full_name, role, email, password_hash, is_active)
-        VALUES (?, ?, ?, ?, ?, 1)
+        VALUES (?, ?, ?, ?, ?, 1);
+        SELECT CAST(SCOPE_IDENTITY() AS INT)
         """,
         (body.team_id, body.full_name, body.role, str(body.email), password_hash),
     )
-    cursor.execute("SELECT CAST(SCOPE_IDENTITY() AS INT)")
     agent_id = fetch_scalar_int(cursor)
     return _fetch_agent_by_id(cursor, agent_id)
 

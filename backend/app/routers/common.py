@@ -6,13 +6,14 @@ from collections.abc import Callable
 from typing import Annotated, Any, Generic, TypeVar
 
 from fastapi import Depends, HTTPException, Path, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from backend.app.auth import ActiveAgent, AgentProfile, AgentRole
 from backend.app.db import row_to_dict, rows_to_dicts
 
 T = TypeVar("T")
 
+DbId = Annotated[int, Field(ge=1, le=2_147_483_647)]
 PathId = Annotated[int, Path(ge=1, le=2_147_483_647)]
 OptionalIntIdFilter = Annotated[int | None, Query(ge=1, le=2_147_483_647)]
 SearchQuery = Annotated[str | None, Query(max_length=255)]

@@ -1,5 +1,7 @@
 import type { AgentRole } from "./auth";
-import { requestJson } from "./client";
+import { buildQuery, requestJson, type PaginatedResponse } from "./client";
+
+export type { PaginatedResponse };
 
 export type SellerType = "developer" | "individual";
 
@@ -52,13 +54,6 @@ export interface LocationPayload {
   area: string;
 }
 
-export interface PaginatedResponse<T> {
-  items: T[];
-  total: number;
-  limit: number;
-  offset: number;
-}
-
 const CATALOG_EDITOR_ROLES: ReadonlySet<AgentRole> = new Set([
   "senior_broker",
   "team_lead",
@@ -68,17 +63,6 @@ const CATALOG_EDITOR_ROLES: ReadonlySet<AgentRole> = new Set([
 
 export function canEditCatalog(role: AgentRole): boolean {
   return CATALOG_EDITOR_ROLES.has(role);
-}
-
-function buildQuery(params: Record<string, string | number | undefined>): string {
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== "") {
-      search.set(key, String(value));
-    }
-  }
-  const encoded = search.toString();
-  return encoded ? `?${encoded}` : "";
 }
 
 function jsonWriteOptions(token: string, method: "POST" | "PUT", body: unknown): RequestInit {

@@ -623,6 +623,7 @@ export default function OrganizationWorkspace({
         submitting={offboarding}
         onDismissError={() => setOffboardError(undefined)}
         onClose={() => {
+          if (offboarding) return;
           setOffboardError(undefined);
           setOffboardTarget(undefined);
         }}

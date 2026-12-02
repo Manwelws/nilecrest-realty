@@ -436,3 +436,64 @@ it("filters Agents with Clear filters recovery and lets Admin edit an Agent with
     },
   ]);
 });
+
+it("keeps OffboardAgentModal open and disables Close/Cancel while offboarding is in flight", async () => {
+  let resolveOffboard!: (response: Response) => void;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const path = getPathname(input);
+    const method = init?.method ?? "GET";
+
+    if (path === "/api/auth/me") return json(admin);
+    if (path === "/api/branches") return json(sampleBranches);
+    if (path === "/api/teams") return json(sampleTeams);
+    if (path === "/api/agents" && method === "GET") return json(sampleAgents);
+    if (path === "/api/agents/3/offboard-preview") {
+      return json({
+        clients_count: 1,
+        non_sold_properties_count: 1,
+        sold_properties_count: 0,
+      });
+    }
+    if (path === "/api/agents/3/offboard" && method === "POST") {
+      return new Promise<Response>((resolve) => {
+        resolveOffboard = resolve;
+      });
+    }
+    return json({ detail: `Unhandled ${method} ${path}` }, 404);
+  });
+
+  render(<App />);
+
+  await screen.findByText("Fifth Settlement Sales");
+  fireEvent.click(screen.getByRole("tab", { name: "Agents & Offboarding" }));
+  await screen.findByText("Tarek Abdelrahman");
+
+  const tarekRow = screen.getByText("Tarek Abdelrahman").closest("tr")!;
+  fireEvent.click(within(tarekRow).getByRole("button", { name: "Offboard Agent" }));
+
+  const dialog = screen.getByRole("dialog");
+  await within(dialog).findByText(/Clients to transfer/i);
+  fireEvent.change(within(dialog).getByLabelText("Target Agent"), { target: { value: "5" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm Offboarding" }));
+
+  const closeBtn = within(dialog).getByRole("button", { name: "Close dialog" });
+  const cancelBtn = within(dialog).getByRole("button", { name: "Cancel" });
+  expect(closeBtn).toBeDisabled();
+  expect(cancelBtn).toBeDisabled();
+
+  fireEvent.click(closeBtn);
+  fireEvent.click(cancelBtn);
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+  resolveOffboard(
+    json({
+      offboarded_agent: { ...sampleAgents[2], is_active: false },
+      reassigned_clients: 1,
+      reassigned_non_sold_properties: 1,
+    }),
+  );
+
+  expect(await screen.findByRole("status")).toHaveTextContent(/Offboarded Tarek Abdelrahman/i);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});

@@ -95,10 +95,13 @@ def create_location(
     cursor: Cursor,
 ) -> LocationResponse:
     cursor.execute(
-        "INSERT INTO dbo.location (city, area) VALUES (?, ?)",
+        """
+        SET NOCOUNT ON;
+        INSERT INTO dbo.location (city, area) VALUES (?, ?);
+        SELECT CAST(SCOPE_IDENTITY() AS INT)
+        """,
         (body.city, body.area),
     )
-    cursor.execute("SELECT CAST(SCOPE_IDENTITY() AS INT)")
     location_id = fetch_scalar_int(cursor)
     return _fetch_location_by_id(cursor, location_id)
 

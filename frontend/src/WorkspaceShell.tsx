@@ -165,8 +165,6 @@ export default function WorkspaceShell({
               onError={onError}
               onSuccess={onSuccess}
             />
-          ) : page.empty ? (
-            <p className="rounded-lg border border-slate-200 bg-white p-5 text-sm text-slate-600 sm:p-6">{page.empty}</p>
           ) : null}
         </main>
       </div>

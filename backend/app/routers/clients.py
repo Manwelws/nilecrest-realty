@@ -13,6 +13,7 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 from backend.app.auth import ActiveAgent, AgentProfile
 from backend.app.db import DECIMAL_QUANTIZER, Cursor, row_to_dict, rows_to_dicts
 from backend.app.routers.common import (
+    DbId,
     LimitParam,
     OffsetParam,
     OptionalIntIdFilter,
@@ -96,11 +97,11 @@ class ClientUpdatePayload(BaseModel):
 
 
 class ClientCreatePayload(ClientUpdatePayload):
-    agent_id: int | None = Field(default=None, ge=1, le=2_147_483_647)
+    agent_id: DbId | None = None
 
 
 class ClientReassignPayload(BaseModel):
-    agent_id: int = Field(ge=1, le=2_147_483_647)
+    agent_id: DbId
 
 
 def _can_edit_client(caller: AgentProfile, owner_agent_id: int, owner_team_id: int | None) -> bool:
@@ -299,12 +300,13 @@ def create_client(
 
     cursor.execute(
         """
+        SET NOCOUNT ON;
         INSERT INTO dbo.client (agent_id, name, phone, email, type)
-        VALUES (?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?);
+        SELECT CAST(SCOPE_IDENTITY() AS INT)
         """,
         (target_agent_id, body.name, normalized_phone, str(body.email) if body.email else None, body.type),
     )
-    cursor.execute("SELECT CAST(SCOPE_IDENTITY() AS INT)")
     client_id = fetch_scalar_int(cursor)
     return _fetch_client_by_id(cursor, client_id, agent)
 

@@ -93,7 +93,13 @@ export function PropertyFormModal({
             label="Category"
             options={labelOptions(propertyCategories)}
             value={category}
-            onChange={(event) => setCategory(event.target.value === "primary" ? "primary" : "resale")}
+            onChange={(event) => {
+              const nextCategory: PropertyCategory = event.target.value === "primary" ? "primary" : "resale";
+              setCategory(nextCategory);
+              if (nextCategory === "resale") {
+                setProjectId("");
+              }
+            }}
           />
           <FieldSelect label="Type" name="type" options={labelOptions(propertyTypes)} placeholder="Select a type" defaultValue={record?.type ?? ""} required />
           <FieldSelect

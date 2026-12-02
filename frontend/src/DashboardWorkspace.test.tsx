@@ -135,10 +135,16 @@ it("renders KPI cards, breakdowns, recent deals, and leaderboard with Decimal-sa
   expect(within(statusCard).getByText("2")).toBeInTheDocument();
   expect(within(statusCard).getByText("6")).toBeInTheDocument();
   expect(within(statusCard).getByText("1")).toBeInTheDocument();
+  expect(within(statusCard).getByText("Active Client holds")).toBeInTheDocument();
+  expect(screen.queryByText(/\bbuyer\b/i)).not.toBeInTheDocument();
 
   const categorySection = screen.getByRole("region", { name: "Inventory by category" });
   expect(within(categorySection).getByText("8")).toBeInTheDocument();
   expect(within(categorySection).getByText("5")).toBeInTheDocument();
+  expect(
+    within(categorySection).getByText("Current brokerage split between Primary and Resale Properties."),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/\bunits?\b/i)).not.toBeInTheDocument();
 
   const citySection = screen.getByRole("region", { name: "Inventory by city" });
   expect(within(citySection).getByText("Cairo")).toBeInTheDocument();

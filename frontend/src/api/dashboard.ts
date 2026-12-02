@@ -1,4 +1,4 @@
-import { requestJson } from "./client";
+import { buildQuery, requestJson } from "./client";
 import type { DealRecord } from "./deals";
 
 export interface InventoryByStatus {
@@ -53,12 +53,8 @@ export function fetchDashboardSummary(
   params: DashboardFilters = {},
   signal?: AbortSignal,
 ) {
-  const search = new URLSearchParams();
-  if (params.date_from) search.set("date_from", params.date_from);
-  if (params.date_to) search.set("date_to", params.date_to);
-  const query = search.toString();
   return requestJson<DashboardSummary>(
-    query ? `/api/dashboard/summary?${query}` : "/api/dashboard/summary",
+    `/api/dashboard/summary${buildQuery(params)}`,
     {
       headers: { Authorization: `Bearer ${token}` },
       signal,
